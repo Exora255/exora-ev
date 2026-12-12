@@ -57,8 +57,9 @@ function Lights({ low }: { low: boolean }) {
     [[-3.5, 1.6], [2.4, 1.8], [-0.7, -2.9], [4.1, -2.9], [-3.3, 7.4], [3.1, 7.4]].forEach(([x, y]) => {
       const p = new THREE.PointLight(0xffb36b, 9, 7, 2); p.position.copy(B(x, y, y > 5 ? 2.5 : 3.2)); warm.push({ light: p, base: p.intensity }); g.add(p);
     });
-    [[-13.5, 12.2], [13.2, 11.6], [-14.6, 0.6], [14.2, -1], [11.6, -10.6], [-11, -9.2], [4.5, 15.6]].forEach(([x, y], i) => {
-      const s = new THREE.SpotLight(i > 4 ? 0xffc48a : 0xfff1e0, 95, 16, 0.6, 0.6, 2);
+    // cool white pools on the custom stands nearest to the tour (the other stands live on the key light)
+    [[-19.5, -14.2], [-12.5, -14.5], [-19, -1.5], [-12, 1.5], [15.5, -14], [19.5, -1.5], [17, 10]].forEach(([x, y]) => {
+      const s = new THREE.SpotLight(0xf4f6ff, 110, 17, 0.62, 0.6, 2);
       s.position.copy(B(x, y, 9.5)); s.target.position.copy(B(x, y, 0)); add(s); g.add(s, s.target);
     });
     return { g, out, warm };

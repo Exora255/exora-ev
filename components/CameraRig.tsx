@@ -4,12 +4,14 @@ import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { easing } from 'maath';
-import { POS_CURVE, TGT_CURVE, curveParam, fovAt } from '@/lib/shots';
+import { POS_CURVE, TGT_CURVE, curveParam, fovAt, shiftAt } from '@/lib/shots';
 import { state, useStore } from '@/lib/store';
 
 /** Scroll -> spline camera with holds, damped, with a light pointer parallax. */
 export default function CameraRig() {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  const size = useThree((s) => s.size);
+  const shift = useRef(new THREE.Vector2());
   const free = useStore('free');
   const look = useRef(TGT_CURVE.getPoint(0));
   const pos = useRef(new THREE.Vector3());
@@ -26,8 +28,15 @@ export default function CameraRig() {
   }, [camera]);
 
   useFrame((_, dt) => {
-    if (state.free) return;
+    if (state.free) { if (camera.view?.enabled) camera.clearViewOffset(); return; }
     const u = curveParam(state.progress);
+    // keep the subject beside the text card: shift the picture (on phones the cards sit at the bottom, so shift up)
+    const [sx, sy] = shiftAt(u);
+    const narrow = size.width < 760;
+    const want = narrow ? new THREE.Vector2(0, sx !== 0 || sy !== 0 ? 0.14 : 0) : new THREE.Vector2(sx, sy);
+    shift.current.x = THREE.MathUtils.damp(shift.current.x, want.x, 4, dt);
+    shift.current.y = THREE.MathUtils.damp(shift.current.y, want.y, 4, dt);
+    camera.setViewOffset(size.width, size.height, -shift.current.x * size.width, shift.current.y * size.height, size.width, size.height);
     POS_CURVE.getPoint(u, pos.current);
     TGT_CURVE.getPoint(u, tgt.current);
     // parallax proportional to the shot distance (a few cm inside, ~1 m on wide shots)

@@ -7,7 +7,7 @@ export const revealUniforms = {
   uReveal: { value: 0 },
   uEdge: { value: 1 },
   uDim: { value: 0 },
-  uCenter: { value: new THREE.Vector2(0.5, 0) },
+  uCenter: { value: new THREE.Vector2(0, -1) },   // three x,z of Blender (0, 1): between the frame and the suite
 };
 
 /** distance used by both the materials and the particles */
@@ -39,7 +39,8 @@ export function patchReveal(mat: THREE.Material, kind: Kind) {
         gl_FragColor.rgb += vec3(1.0, 0.62, 0.3) * exp(-rv * 2.5) * 4.0 * uEdge;
         #include <tonemapping_fragment>` : `
         float lum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(lum) * vec3(0.86, 0.9, 1.0) * 0.42, uDim * DIM_K);
+        vec3 cold = mix(vec3(lum), gl_FragColor.rgb, 0.3) * vec3(0.88, 0.92, 1.0) * 0.5;   // keeps a hint of colour
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, cold, uDim * DIM_K);
         #include <tonemapping_fragment>`);
   };
   m.customProgramCacheKey = () => 'reveal-' + kind;

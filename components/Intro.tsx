@@ -5,6 +5,7 @@ import { useProgress } from '@react-three/drei';
 import { setState } from '@/lib/store';
 import { lenisRef } from '@/lib/lenis';
 import { startSound } from '@/lib/sound';
+import Squeeze from './Squeeze';
 
 /** Loading + entry gate (like an exhibition door): progress counter, then "avec / sans son". */
 export default function Intro() {
@@ -39,7 +40,7 @@ export default function Intro() {
     <div className="intro" ref={root}>
       <div className="intro-inner">
         <p className="mono">PAVILLON D’EXPOSITION · EXPÉRIENCE 3D</p>
-        <h1 className="intro-word">Exora</h1>
+        <Squeeze as="h1" className="intro-word on" html="Exora" self />
         <div className="intro-bar"><span style={{ transform: `scaleX(${shown / 100})` }} /></div>
         {!ready ? (
           <p className="mono intro-pct">{String(shown).padStart(3, '0')}</p>

@@ -14,71 +14,81 @@ export type Shot = {
   kicker?: string;
   text?: string;
   align?: 'left' | 'right' | 'center';
+  shift?: [number, number];   // override of the picture shift (see shiftAt)
+  card?: number;       // pass-through shots only: scroll length its text card stays up while the camera keeps moving
 };
 
+/** A walk: pass-through waypoints whose scroll length is proportional to the distance to the next one,
+ *  so the camera keeps one steady pace (WALK_PACE scroll units per metre) from the first to `end`. */
+const WALK_PACE = 0.085;
+function walk(pts: (Omit<Shot, 'fov' | 'hold'> & { fov?: number })[], end: [number, number, number]): Shot[] {
+  return pts.map((p, i) => {
+    const nx = i < pts.length - 1 ? pts[i + 1].pos : end;
+    return { fov: 54, ...p, hold: 0, travel: Math.hypot(nx[0] - p.pos[0], nx[1] - p.pos[1], nx[2] - p.pos[2]) * WALK_PACE };
+  });
+}
+
 export const SHOTS: Shot[] = [
-  // ---- act 1: the tour of the ordinary stands, following the red carpet (our pavilion is not there yet)
+  // ---- act 1: a short tour of the others, following the red carpet. Our plot is still empty ("réservé").
   { id: 'hero', pos: [6, -66, 48], target: [0, 0, 3], fov: 30, hold: 0.9, travel: 1.2,
-    kicker: 'UN SALON · 36 STANDS', title: 'Un salon comme<br/><em>tous les autres</em>', align: 'left' },
-  { id: 'entrance', pos: [1.8, -31, 3.4], target: [1.8, -19, 1.6], fov: 52, hold: 0.6, travel: 0.9,
+    kicker: 'UN SALON · 43 EXPOSANTS', title: 'Un salon comme<br/><em>tous les autres</em>', align: 'left' },
+  { id: 'entrance', pos: [1.8, -31, 1.8], target: [1.6, -19, 1.6], fov: 54, hold: 0.6, travel: 5 * WALK_PACE,   // 5 m to the first waypoint, at the walking pace
     kicker: '01 — LA VISITE', title: 'Suivez<br/><em>le tapis rouge</em>',
-    text: 'Avant de vous montrer ce que nous faisons, faisons le tour de ce que tout le monde fait.', align: 'left' },
-  { id: 'front', pos: [-3, -20.4, 3.9], target: [-12, -25, 1.3], fov: 52, hold: 0.7, travel: 0.6,
-    kicker: '02 — STAND N° 1', title: 'Un mur, un comptoir,<br/><em>un écran.</em>',
-    text: 'Une cloison grise, une table, trois chaises. C’est vraiment ça que vous voulez ?', align: 'right' },
-  { id: 'via-sw', pos: [-23.5, -20, 4.0], target: [-26, -10, 2], fov: 54, hold: 0, travel: 0.6 },
-  { id: 'left', pos: [-25.8, -15, 4.0], target: [-29, -6, 1.2], fov: 54, hold: 0.7, travel: 0.9,
-    kicker: '03 — STAND N° 7', title: 'Encore<br/><em>le même.</em>',
-    text: 'Même cloison, même moquette, mêmes chaises. Copier, coller, répéter.', align: 'right' },
-  { id: 'left-2', pos: [-25.8, 3, 4.2], target: [-25, 17, 1.2], fov: 56, hold: 0.7, travel: 0.6,
-    kicker: '04 — STAND N° 12', title: 'Vous l’auriez<br/><em>remarqué ?</em>',
-    text: 'Le visiteur passe devant sans ralentir. Rien ne l’arrête, rien ne reste en mémoire.', align: 'right' },
-  { id: 'via-nw', pos: [-23, 20.5, 4.2], target: [-10, 22, 2], fov: 56, hold: 0, travel: 0.6 },
-  { id: 'back', pos: [-14, 21.9, 4.4], target: [8, 23.5, 1.3], fov: 56, hold: 0.7, travel: 1.0,
-    kicker: '05 — STAND N° 21', title: 'C’est ce que<br/><em>tout le monde fait.</em>',
-    text: 'Des partenaires sérieux, un travail correct. Et pourtant, d’un stand à l’autre, on ne fait plus la différence.', align: 'left' },
-  { id: 'via-ne', pos: [24, 19.5, 4.3], target: [26, 6, 2], fov: 56, hold: 0, travel: 0.6 },
-  { id: 'right', pos: [26, 13, 4.4], target: [27, -3, 1.2], fov: 56, hold: 0.7, travel: 0.9,
-    kicker: '06 — STAND N° 30', title: 'Fatigant,<br/><em>non ?</em>',
-    text: 'Trente-six stands, une seule idée. Votre marque mérite mieux qu’une case de plus dans l’allée.', align: 'left' },
+    text: 'Avant de vous montrer ce que nous faisons, regardons ce que tout le monde fait.', align: 'left' },
+  // one continuous walk at eye height along the carpet, door -> our plot: no stop on the way, the cards pass by
+  ...walk([
+    { id: 'w1', pos: [1.8, -26, 1.75], target: [-3, -20.5, 1.6] },
+    { id: 'w2', pos: [0.7, -22.4, 1.75], target: [-8, -22.3, 1.5] },
+    { id: 'shell', pos: [-5, -21.5, 1.75], target: [-14, -23.2, 1.5], card: 1.1, shift: [-0.13, 0],
+      kicker: '02 — LES STANDS ÉQUIPÉS', title: 'Trois cloisons,<br/><em>une enseigne.</em>',
+      text: 'Une table, deux chaises, quelques affiches. Seul le nom change d’un stand à l’autre.', align: 'right' },
+    { id: 'w4', pos: [-11.5, -21.5, 1.75], target: [-20.5, -23, 1.5], shift: [-0.13, 0] },
+    { id: 'w5', pos: [-18, -21.5, 1.75], target: [-25.5, -20.5, 1.5] },
+    { id: 'custom', pos: [-24.2, -20.2, 1.75], target: [-22, -13.5, 1.8], card: 0.95, shift: [0.13, 0],
+      kicker: '03 — LES STANDS SUR MESURE', title: 'C’est propre.<br/><em>C’est déjà vu.</em>',
+      text: 'Un mur imprimé, un comptoir, un écran. Du travail sérieux, et pourtant on passe devant sans ralentir.', align: 'left' },
+    { id: 'w7', pos: [-25.5, -15, 1.75], target: [-22.5, -9, 1.8], shift: [0.13, 0] },
+    { id: 'w8', pos: [-25.4, -11.5, 1.8], target: [-18, -5.5, 2.0] },
+    { id: 'w9', pos: [-24.2, -8.3, 2.3], target: [-11, -4, 2.4] },
+  ], [-17.5, -7.6, 4.0]),
   // ---- act 2: the difference
-  { id: 'turn', pos: [24, -8.5, 5.4], target: [1, -0.5, 4.2], fov: 46, hold: 0.8, travel: 1.3,
-    kicker: '07 — ET NOUS ?', title: 'Maintenant,<br/><em>regardez.</em>', align: 'left' },
+  { id: 'turn', pos: [-17.5, -7.6, 4.0], target: [-1, 2.2, 2.6], fov: 46, hold: 1.0, travel: 1.3,
+    kicker: '04 — ET NOUS ?', title: 'Maintenant,<br/><em>regardez.</em>', align: 'right' },
   { id: 'difference', pos: [11, -22, 17], target: [0, 3, 1.4], fov: 38, hold: 0.9,
-    kicker: '08 — LA DIFFÉRENCE', title: 'Voilà<br/><em>la différence.</em>',
-    text: 'Pendant que les autres posent des cloisons, nous dessinons un lieu : une architecture continue, des matières nobles et des lignes LED à 2700 K.', align: 'right' },
-  { id: 'architecture', pos: [-15, -10, 7], target: [0, 0.5, 2], fov: 38, hold: 0.8,
-    kicker: '09 — ARCHITECTURE', title: 'Une silhouette<br/><em>continue</em>',
-    text: 'Un cadre ivoire monte en diagonale et devient le bandeau horizontal. Un panneau bordeaux laqué est incrusté dans la jambe inclinée.', align: 'left' },
-  { id: 'facade', pos: [2, -12, 1.7], target: [1, 0, 1.9], fov: 50, hold: 0.8,
-    kicker: '10 — FAÇADE', title: 'Accueil<br/><em>& lumière</em>',
-    text: 'Un comptoir de 2,6 m traversé d’une diagonale bordeaux, entre des claustras en noyer et une pergola à lames.', align: 'right' },
+    kicker: '05 — LA DIFFÉRENCE', title: 'Voilà<br/><em>la différence.</em>',
+    text: 'Pendant que les autres impriment des cloisons, nous dessinons un lieu : une architecture continue, des matières nobles, une seule ligne de lumière.', align: 'right' },
+  { id: 'architecture', pos: [-16.5, -11.5, 7.5], target: [0.5, 0.5, 2], fov: 40, hold: 0.8, shift: [0.24, 0],
+    kicker: '06 — ARCHITECTURE', title: 'Une silhouette<br/><em>continue</em>',
+    text: 'Un cadre ivoire monte en diagonale et devient le bandeau horizontal. Un panneau bleu nuit laqué est incrusté dans la jambe inclinée.', align: 'left' },
+  { id: 'facade', pos: [1.5, -16, 1.75], target: [1.5, 0, 2.3], fov: 50, hold: 0.8, shift: [-0.17, 0],
+    kicker: '07 — FAÇADE', title: 'Accueil<br/><em>& lumière</em>',
+    text: 'Un comptoir de 2,6 m traversé d’une diagonale bleu nuit, entre deux claustras en noyer.', align: 'right' },
   { id: 'lounge', pos: [2.35, -4.9, 1.25], target: [-1, -2.2, 0.75], fov: 50, hold: 0.8, travel: 0.7,
-    kicker: '11 — LOUNGE', title: 'Deux salons<br/><em>premium</em>',
-    text: 'Bouclé ivoire, fauteuils enveloppants, poufs ronds et marbre posé sur une base champagne.', align: 'left' },
+    kicker: '08 — LOUNGE', title: 'Un salon<br/><em>pour recevoir</em>',
+    text: 'Bouclé ivoire, fauteuils enveloppants et marbre posé sur une base dorée.', align: 'left' },
   { id: 'via-in', pos: [1.9, -1.9, 1.7], target: [-2, 2, 1.6], fov: 54, hold: 0, travel: 0.6 },
   { id: 'meeting', pos: [3.3, -0.3, 1.6], target: [-3, 2.2, 1.5], fov: 58, hold: 0.8, travel: 0.6,
-    kicker: '12 — CAFÉ', title: 'Sous les<br/><em>anneaux de lumière</em>',
-    text: 'Six tables en marbre et des chaises à coque courbe. Derrière l’écran bordeaux et or, deux salles privées.', align: 'right' },
+    kicker: '09 — CAFÉ', title: 'Sous les<br/><em>anneaux de lumière</em>',
+    text: 'Des tables en marbre et des chaises à coque courbe. Derrière l’écran, deux salles privées.', align: 'right' },
   { id: 'via-wall', pos: [-1.2, 3.0, 4.0], target: [-3.5, 8.5, 1.2], fov: 60, hold: 0, travel: 0.6 },
   { id: 'boardroom', pos: [-1.25, 4.75, 2.25], target: [-4.4, 9.9, 1.15], fov: 64, hold: 0.9, travel: 0.6,
-    kicker: '13 — SALLE DE RÉUNION', title: 'Une salle<br/><em>pour décider</em>',
+    kicker: '10 — SALLE DE RÉUNION', title: 'Une salle<br/><em>pour décider</em>',
     text: 'Une table de 4,2 m en marbre, neuf fauteuils en cuir, un écran 98 pouces et un ordinateur à chaque place. Au mur, notre signature en relief.', align: 'right' },
   { id: 'via-over', pos: [-0.2, 6.2, 4.3], target: [4.2, 8.2, 1.2], fov: 62, hold: 0, travel: 0.6 },
   { id: 'projects', pos: [0.45, 4.7, 2.2], target: [4.6, 9.3, 1.3], fov: 64, hold: 0.9, travel: 0.6,
-    kicker: '14 — NOS PROJETS', title: 'Nos projets,<br/><em>en vitrine</em>',
+    kicker: '11 — NOS PROJETS', title: 'Nos projets,<br/><em>en vitrine</em>',
     text: 'Une galerie pour montrer ce que nous avons construit : des tirages éclairés, un mur vidéo et la maquette du pavillon au 1/14.', align: 'left' },
   { id: 'via-out', pos: [2.6, 5.4, 4.7], target: [1, 1.5, 5], fov: 56, hold: 0, travel: 0.6 },
   { id: 'via-up', pos: [3.0, 0.3, 5.3], target: [0, 1.7, 6.6], fov: 52, hold: 0, travel: 0.8 },
   { id: 'canopy', pos: [7.8, -7.6, 2.5], target: [0.3, 1.4, 5.8], fov: 46, hold: 0.8,
-    kicker: '15 — CANOPY', title: 'Suspendu<br/><em>à la charpente</em>',
-    text: 'Un anneau bordeaux de 5,6 × 3,6 m flotte à 6,3 m du sol. Il est accroché par des câbles aux fermes du hall.', align: 'left' },
+    kicker: '12 — ENSEIGNE', title: 'Suspendue<br/><em>à la charpente</em>',
+    text: 'Notre enseigne de 5,6 × 3,6 m flotte à 6,3 m du sol, accrochée par des câbles aux fermes du hall. On la voit depuis l’entrée.', align: 'left' },
   { id: 'via-side', pos: [9.5, 8, 5.6], target: [2, 13, 2], fov: 48, hold: 0, travel: 0.7 },
-  { id: 'networking', pos: [-5.5, 21.5, 4.4], target: [1.2, 10.8, 1.9], fov: 46, hold: 0.8,
-    kicker: '16 — DE DOS AUSSI', title: 'On nous<br/><em>reconnaît</em>',
-    text: 'Face à l’allée, notre signature en relief et un lounge circulaire qui prolonge le pavillon. Autour, trente-six stands qui se ressemblent. Au centre, celui dont on se souvient.', align: 'right' },
-  { id: 'plan', pos: [0.01, -3, 84], target: [0, 0, 0], fov: 40, hold: 1.2,
-    kicker: '17 — EUX, ET NOUS', title: 'Construisons votre<br/><em>prochain pavillon</em>', align: 'center' },
+  { id: 'networking', pos: [-3, 23.3, 3.2], target: [-0.5, 10.8, 2.2], fov: 46, hold: 0.8, shift: [-0.17, 0],
+    kicker: '13 — DE DOS AUSSI', title: 'On nous<br/><em>reconnaît</em>',
+    text: 'Face à l’allée du fond, notre signature en relief. Autour, des dizaines de stands qui se ressemblent. Au centre, celui dont on se souvient.', align: 'right' },
+  { id: 'plan', pos: [0.01, -3, 84], target: [0, 0, 0], fov: 42, hold: 1.2, shift: [0, 0.07],
+    kicker: '14 — EUX, ET NOUS', title: 'Construisons votre<br/><em>prochain pavillon</em>', align: 'center' },
 ];
 
 // ------------------------------------------------------------------ scroll -> curve parameter
@@ -114,7 +124,7 @@ export function holdWindow(id: string) {
   const sp = spans.find((s) => s.k === k && s.kind === 'hold');
   const mv = spans.find((s) => s.k === k && s.kind === 'move');
   const start = (sp ? sp.start : mv ? mv.start : 0) / TOTAL;
-  const end = (sp ? sp.start + sp.len : start * TOTAL) / TOTAL;
+  const end = (sp ? sp.start + sp.len : start * TOTAL + (SHOTS[k].card ?? 0)) / TOTAL;
   return { start, end, moveEnd: mv ? (mv.start + mv.len) / TOTAL : 1 };
 }
 
@@ -125,6 +135,23 @@ export const FOVS = SHOTS.map((s) => s.fov);
 export function fovAt(u: number) {
   const f = u * (n - 1); const i = Math.min(Math.floor(f), n - 2); const t = f - i;
   return THREE.MathUtils.lerp(FOVS[i], FOVS[i + 1], t * t * (3 - 2 * t));
+}
+
+/** Screen-space shift of the picture (fractions of the viewport), so the subject sits beside the text card and
+ *  never under it: a card on the left pushes the picture to the right, a bottom card pushes it up. */
+const RAW: ([number, number] | null)[] = SHOTS.map((s) =>
+  s.shift ? s.shift : !s.title ? null : s.id === 'hero' ? [0, 0.1] : s.align === 'left' ? [0.15, 0] : s.align === 'right' ? [-0.15, 0] : [0, 0.12]);
+const SHIFTS: [number, number][] = RAW.map((v, k) => {
+  if (v) return v;                                   // pass-through waypoints: half-way between their neighbours
+  let a = k, b = k;
+  while (a > 0 && !RAW[a]) a--;
+  while (b < n - 1 && !RAW[b]) b++;
+  const A = RAW[a] ?? [0, 0], Bv = RAW[b] ?? [0, 0];
+  return [(A[0] + Bv[0]) / 2, (A[1] + Bv[1]) / 2];
+});
+export function shiftAt(u: number): [number, number] {
+  const f = u * (n - 1); const i = Math.min(Math.floor(f), n - 2); const t = f - i; const e = t * t * (3 - 2 * t);
+  return [THREE.MathUtils.lerp(SHIFTS[i][0], SHIFTS[i + 1][0], e), THREE.MathUtils.lerp(SHIFTS[i][1], SHIFTS[i + 1][1], e)];
 }
 
 /** 0..1 ramp between two progress values */

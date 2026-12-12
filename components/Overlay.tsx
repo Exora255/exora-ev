@@ -6,6 +6,7 @@ import { SHOTS, TOTAL, holdWindow, ramp } from '@/lib/shots';
 import { setState, state, useStore } from '@/lib/store';
 import { lenisRef } from '@/lib/lenis';
 import { startSound, stopSound } from '@/lib/sound';
+import Squeeze from './Squeeze';
 
 const CHAPTERS = SHOTS.filter((s) => s.title);
 const FADE = 0.35 / TOTAL;     // a third of a scroll "unit" to fade a card in or out
@@ -30,6 +31,7 @@ export default function Overlay() {
         el.style.opacity = String(v);
         el.style.visibility = v < 0.01 ? 'hidden' : 'visible';
         el.style.setProperty('--v', String(v));
+        el.classList.toggle('on', v > 0.45);     // the letters un-squeeze / squeeze out (see Squeeze)
       });
       let idx = 0; wins.forEach((w, i) => { if (p >= w.start - FADE) idx = i; });
       if (idx !== current && counter.current) { current = idx; counter.current.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(CHAPTERS.length).padStart(2, '0')}`; }
@@ -62,9 +64,9 @@ export default function Overlay() {
       <div className="cards">
         {CHAPTERS.map((s, i) => (
           <article key={s.id} ref={(el) => { cards.current[i] = el; }} className={`card ${s.align} ${i === 0 ? 'hero' : ''} ${s.id === 'plan' ? 'final' : ''}`}>
-            <p className="mono kicker">{s.kicker}</p>
-            {i === 0 ? <h1 dangerouslySetInnerHTML={{ __html: s.title! }} /> : <h2 dangerouslySetInnerHTML={{ __html: s.title! }} />}
-            {s.text && <p className="text">{s.text}</p>}
+            <p className="mono kicker"><span>{s.kicker}</span></p>
+            <Squeeze as={i === 0 ? 'h1' : 'h2'} html={s.title!} />
+            {s.text && <Squeeze as="p" className="text" html={s.text} unit="word" />}
             {s.id === 'plan' && (
               <div className="cta">
                 <button className="btn btn-gold" onClick={toggleFree}>Explorer librement</button>

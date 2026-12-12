@@ -1,10 +1,11 @@
 import type { Metadata, Viewport } from 'next';
-import { Cormorant_Garamond, Manrope, IBM_Plex_Mono } from 'next/font/google';
+import { Instrument_Serif, Inter_Tight, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
 
-const serif = Cormorant_Garamond({ subsets: ['latin'], weight: ['300', '400', '500'], style: ['normal', 'italic'], variable: '--f-serif' });
-const sans = Manrope({ subsets: ['latin'], weight: ['300', '400', '500'], variable: '--f-sans' });
-const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400'], variable: '--f-mono' });
+// display serif: narrow, high contrast, with a true italic (free, close to the reference site's own typeface)
+const serif = Instrument_Serif({ subsets: ['latin'], weight: ['400'], style: ['normal', 'italic'], variable: '--f-serif' });
+const sans = Inter_Tight({ subsets: ['latin'], weight: ['400', '500'], variable: '--f-sans' });
+const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['500'], variable: '--f-mono' });
 
 export const metadata: Metadata = {
   title: 'Exora — Pavillon d’exposition',
