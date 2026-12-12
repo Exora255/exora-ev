@@ -46,7 +46,7 @@ export const SHOTS: Shot[] = [
     kicker: '07 — ET NOUS ?', title: 'Maintenant,<br/><em>regardez.</em>', align: 'left' },
   { id: 'difference', pos: [11, -22, 17], target: [0, 3, 1.4], fov: 38, hold: 0.9,
     kicker: '08 — LA DIFFÉRENCE', title: 'Voilà<br/><em>la différence.</em>',
-    text: 'Pendant que les autres posent des cloisons, nous dessinons un lieu. Des milliers de points de lumière se posent, puis les lignes LED à 2700 K s’allument une à une.', align: 'right' },
+    text: 'Pendant que les autres posent des cloisons, nous dessinons un lieu : une architecture continue, des matières nobles et des lignes LED à 2700 K.', align: 'right' },
   { id: 'architecture', pos: [-15, -10, 7], target: [0, 0.5, 2], fov: 38, hold: 0.8,
     kicker: '09 — ARCHITECTURE', title: 'Une silhouette<br/><em>continue</em>',
     text: 'Un cadre ivoire monte en diagonale et devient le bandeau horizontal. Un panneau bordeaux laqué est incrusté dans la jambe inclinée.', align: 'left' },

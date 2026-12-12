@@ -8,9 +8,8 @@ import { patchReveal, revealUniforms, type Kind } from '@/lib/reveal';
 const ROAD = ['Carpet', 'LED_Carpet'];   // the red carpet keeps its colour: it is the road that leads to us
 import { story, REVEAL_MAX, FREE } from '@/lib/story';
 import { state } from '@/lib/store';
-import Particles from './Particles';
 
-const URL = '/models/exora.glb?v=4';   // bump after each Blender export (files are cached as immutable)
+const URL = '/models/exora.glb?v=6';   // bump after each Blender export (files are cached as immutable)
 const PAVILION = ['Frame_', 'Panel_Burgundy', 'Roof_Hood', 'Hood_Supports', 'Pergola_', 'Slats_', 'Rear_Feature',
   'Platform_', 'Canopy_', 'LED_Frame', 'LED_Panel', 'LED_Hood', 'LED_Fascia', 'LED_Canopy', 'LED_Pergola',
   'LED_Platform', 'LED_Rear', 'LED_Reception', 'LED_Entrance', 'Reception_', 'Lounge_', 'Meeting_', 'Chandelier', 'Display_', 'Suite_', 'LED_Suite'];
@@ -60,37 +59,20 @@ function bake(o: THREE.Mesh) {
   return g;
 }
 
-/** pavilion surfaces (position + colour) used to seed the particle targets */
-function sampleSource(o: THREE.Mesh, g: THREE.BufferGeometry) {
-  const m = o.material as THREE.MeshStandardMaterial;
-  const glow = m.emissive && m.emissive.r + m.emissive.g + m.emissive.b > 0.05;
-  const c = glow ? new THREE.Color(1.0, 0.72, 0.4) : m.color.clone().lerp(new THREE.Color(0.95, 0.72, 0.42), 0.45);
-  const s = new THREE.BufferGeometry();
-  s.setAttribute('position', g.attributes.position.clone());
-  s.setIndex(g.index!.clone());
-  const col = new Float32Array(g.attributes.position.count * 3);
-  for (let i = 0; i < col.length; i += 3) { col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b; }
-  s.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return s.toNonIndexed();
-}
-
 type Glow = { mat: THREE.MeshStandardMaterial; base: number; delay: number };
 const isGlow = (m: THREE.MeshStandardMaterial) => !!m.emissive && m.emissive.r + m.emissive.g + m.emissive.b > 0.05;
 
 export default function Model({ low }: { low: boolean }) {
   const gltf = useGLTF(URL, '/draco/');
 
-  const { root, glows, oursCasters, structure, floor } = useMemo(() => {
+  const { root, glows, oursCasters } = useMemo(() => {
     const scene = gltf.scene;
     scene.updateMatrixWorld(true);
     const groups = new Map<string, { mat: THREE.Material; kind: Kind; mini: boolean; geos: THREE.BufferGeometry[] }>();
-    const sStruct: THREE.BufferGeometry[] = [], sFloor: THREE.BufferGeometry[] = [];
     scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || Array.isArray(mesh.material) || mesh.name.startsWith('Hall_Floor_Concrete')) return;
       const g = bake(mesh);
-      if (within(mesh, PAV_FLOOR)) sFloor.push(sampleSource(mesh, g));
-      else if (within(mesh, PAVILION)) sStruct.push(sampleSource(mesh, g));
       const kind: Kind = isOurs(mesh, g) ? 'ours' : within(mesh, ROAD) ? 'road' : 'hall';
       const mini = kind === 'ours' && inVitrine(g);          // the 1:14 model: its LEDs must not bloom
       const key = mesh.material.uuid + ':' + kind + (mini ? ':mini' : '');
@@ -118,10 +100,8 @@ export default function Model({ low }: { low: boolean }) {
       if (glowing && ours && !mini) glows.push({ mat: m, base: m.emissiveIntensity, delay: glows.length * 0.13 });
       root.add(mesh);
     }
-    const structure = mergeGeometries(sStruct, false);
-    const floor = mergeGeometries(sFloor, false);
     console.log('exora: draw groups', root.children.length);
-    return { root, glows, oursCasters, structure: structure!, floor: floor! };
+    return { root, glows, oursCasters };
   }, [gltf, low]);
 
   const floorMesh = useMemo(() => {
@@ -151,7 +131,6 @@ export default function Model({ low }: { low: boolean }) {
     <>
       <primitive object={root} />
       <primitive object={floorMesh} />
-      <Particles structure={structure} floor={floor} low={low} />
     </>
   );
 }
