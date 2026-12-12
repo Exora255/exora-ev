@@ -1,0 +1,47 @@
+import * as THREE from 'three';
+
+/** Uniforms shared by every patched material.
+ *  "ours" materials (pavilion + lounges) materialise along a radial front from the pavilion (uReveal).
+ *  "hall" materials (the other stands, the hall, the carpet) are always there and fade toward a cold grey (uDim). */
+export const revealUniforms = {
+  uReveal: { value: 0 },
+  uEdge: { value: 1 },
+  uDim: { value: 0 },
+  uCenter: { value: new THREE.Vector2(0.5, 0) },
+};
+
+/** distance used by both the materials and the particles */
+export const REVEAL_GLSL = /* glsl */ `
+  float revealDist(vec3 w) { return length(w.xz - uCenter) + max(w.y, 0.0) * 0.55; }
+`;
+
+export type Kind = 'ours' | 'hall' | 'road';
+
+export function patchReveal(mat: THREE.Material, kind: Kind) {
+  const ours = kind === 'ours';
+  const m = mat as THREE.MeshStandardMaterial;
+  if (m.userData.revealPatched) return;
+  m.userData.revealPatched = true;
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, revealUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvRW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vRW; uniform float uReveal; uniform float uEdge; uniform float uDim; uniform vec2 uCenter;
+        ${REVEAL_GLSL}
+        #define DIM_K ${kind === 'road' ? '0.0' : '1.0'}`)
+      .replace('#include <clipping_planes_fragment>', ours ? `#include <clipping_planes_fragment>
+        float rv = uReveal - revealDist(vRW);
+        if (rv < 0.0) discard;` : '#include <clipping_planes_fragment>')
+      .replace('#include <tonemapping_fragment>', ours ? `
+        gl_FragColor.rgb += vec3(1.0, 0.62, 0.3) * exp(-rv * 2.5) * 4.0 * uEdge;
+        #include <tonemapping_fragment>` : `
+        float lum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(lum) * vec3(0.86, 0.9, 1.0) * 0.42, uDim * DIM_K);
+        #include <tonemapping_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'reveal-' + kind;
+  m.needsUpdate = true;
+}

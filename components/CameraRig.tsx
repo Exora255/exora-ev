@@ -1,0 +1,49 @@
+'use client';
+import * as THREE from 'three';
+import { useEffect, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
+import { easing } from 'maath';
+import { POS_CURVE, TGT_CURVE, curveParam, fovAt } from '@/lib/shots';
+import { state, useStore } from '@/lib/store';
+
+/** Scroll -> spline camera with holds, damped, with a light pointer parallax. */
+export default function CameraRig() {
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  const free = useStore('free');
+  const look = useRef(TGT_CURVE.getPoint(0));
+  const pos = useRef(new THREE.Vector3());
+  const tgt = useRef(new THREE.Vector3());
+  const mouse = useRef(new THREE.Vector2());
+  const par = useRef(new THREE.Vector2());
+
+  useEffect(() => {
+    POS_CURVE.getPoint(0, camera.position);
+    camera.lookAt(look.current);
+    const onMove = (e: PointerEvent) => mouse.current.set(e.clientX / innerWidth - 0.5, e.clientY / innerHeight - 0.5);
+    window.addEventListener('pointermove', onMove);
+    return () => window.removeEventListener('pointermove', onMove);
+  }, [camera]);
+
+  useFrame((_, dt) => {
+    if (state.free) return;
+    const u = curveParam(state.progress);
+    POS_CURVE.getPoint(u, pos.current);
+    TGT_CURVE.getPoint(u, tgt.current);
+    // parallax proportional to the shot distance (a few cm inside, ~1 m on wide shots)
+    par.current.lerp(mouse.current, 0.05);
+    const d = pos.current.distanceTo(tgt.current) * 0.025;
+    const right = new THREE.Vector3().subVectors(tgt.current, pos.current).cross(camera.up).normalize();
+    pos.current.addScaledVector(right, par.current.x * d).add(new THREE.Vector3(0, -par.current.y * d * 0.6, 0));
+    easing.damp3(camera.position, pos.current, 0.28, dt);
+    easing.damp3(look.current, tgt.current, 0.28, dt);
+    camera.lookAt(look.current);
+    camera.fov = THREE.MathUtils.damp(camera.fov, fovAt(u), 6, dt);
+    camera.updateProjectionMatrix();
+  });
+
+  return free ? (
+    <OrbitControls makeDefault enableDamping target={look.current.clone()} maxPolarAngle={Math.PI * 0.49}
+      minDistance={2} maxDistance={110} />
+  ) : null;
+}

@@ -1,0 +1,113 @@
+'use client';
+import * as THREE from 'three';
+import { Suspense, useEffect, useMemo } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { EffectComposer, Bloom, ToneMapping } from '@react-three/postprocessing';
+import { ShaderPass, ToneMappingMode } from 'postprocessing';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import Model from './Model';
+import CameraRig from './CameraRig';
+import { B } from '@/lib/shots';
+import { story, FREE } from '@/lib/story';
+import { state } from '@/lib/store';
+
+function Environment() {
+  const { gl, scene } = useThree();
+  useEffect(() => {
+    const pm = new THREE.PMREMGenerator(gl);
+    const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = env;
+    return () => { env.dispose(); pm.dispose(); };
+  }, [gl, scene]);
+  return null;
+}
+
+/** A single NaN/Inf pixel in the HDR buffer would be smeared over the whole frame by the bloom blur: zero them first. */
+function makeGuard() {
+  return new ShaderPass(new THREE.ShaderMaterial({
+    uniforms: { inputBuffer: { value: null } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 1.0, 1.0); }',
+    fragmentShader: `uniform sampler2D inputBuffer; varying vec2 vUv;
+      void main(){ vec4 c = texture2D(inputBuffer, vUv);
+        if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0);
+        gl_FragColor = vec4(min(c.rgb, vec3(64.0)), 1.0); }`,
+    depthWrite: false, depthTest: false,
+  }), 'inputBuffer');
+}
+
+type L = { light: THREE.Light; base: number };
+
+/** few, cheap lights (LED glow comes from emissive + bloom); all ramp up with the "lumière" beat */
+function Lights({ low }: { low: boolean }) {
+  const scene = useThree((s) => s.scene);
+  const lights = useMemo(() => {
+    const out: L[] = [];
+    const add = (l: THREE.Light, extra?: THREE.Object3D) => { out.push({ light: l, base: l.intensity }); return extra; };
+    const g = new THREE.Group();
+    const hemi = new THREE.HemisphereLight(0xfff0e0, 0x161214, 0.45); add(hemi); g.add(hemi);
+    const key = new THREE.DirectionalLight(0xffd2a1, 1.6);
+    key.position.copy(B(-16, -28, 44)); key.target.position.copy(B(0, 0, 0));
+    key.castShadow = !low; key.shadow.mapSize.set(4096, 4096);
+    Object.assign(key.shadow.camera, { left: -36, right: 36, top: 36, bottom: -36, near: 1, far: 120 });
+    key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
+    add(key); g.add(key, key.target);
+    const fill = new THREE.DirectionalLight(0xd9e2ff, 0.35); fill.position.copy(B(15, 10, 18)); add(fill); g.add(fill);
+    // warm pavilion lights: only these follow the story (the hall is lit from the start)
+    const warm: L[] = [];
+    [[-3.5, 1.6], [2.4, 1.8], [-0.7, -2.9], [4.1, -2.9], [-3.3, 7.4], [3.1, 7.4]].forEach(([x, y]) => {
+      const p = new THREE.PointLight(0xffb36b, 9, 7, 2); p.position.copy(B(x, y, y > 5 ? 2.5 : 3.2)); warm.push({ light: p, base: p.intensity }); g.add(p);
+    });
+    [[-13.5, 12.2], [13.2, 11.6], [-14.6, 0.6], [14.2, -1], [11.6, -10.6], [-11, -9.2], [4.5, 15.6]].forEach(([x, y], i) => {
+      const s = new THREE.SpotLight(i > 4 ? 0xffc48a : 0xfff1e0, 95, 16, 0.6, 0.6, 2);
+      s.position.copy(B(x, y, 9.5)); s.target.position.copy(B(x, y, 0)); add(s); g.add(s, s.target);
+    });
+    return { g, out, warm };
+  }, [low]);
+
+  useFrame(() => {
+    const s = state.free ? FREE : story(state.progress);
+    lights.warm.forEach(({ light, base }, i) => { light.intensity = base * Math.max(0, Math.min(1, s.light * 1.3 - i * 0.06)); });
+    // the hall stays lit for the tour, then steps back a little when the pavilion appears
+    lights.out.forEach(({ light, base }) => { light.intensity = base * (1 - 0.35 * s.dim); });
+    scene.environmentIntensity = 0.28;
+  });
+  return <primitive object={lights.g} />;
+}
+
+export default function Scene({ low }: { low: boolean }) {
+  const guard = useMemo(makeGuard, []);
+  const q = new URLSearchParams(location.search);
+  const ms = q.get('ms') !== null ? Number(q.get('ms')) : 4;
+  const bloom = q.get('bloom') !== '0';
+  const sh = q.get('sh') !== '0' && !low;
+  return (
+    <Canvas
+      className="webgl"
+      dpr={low ? 1 : [1, 1.5]}
+      shadows={sh}
+      flat
+      gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
+      camera={{ fov: 30, near: 0.1, far: 300 }}
+    >
+      <color attach="background" args={['#0b0a0b']} />
+      <fog attach="fog" args={['#0b0a0b', 80, 190]} />
+      <Environment />
+      <Lights low={low} />
+      <Suspense fallback={null}>
+        <Model low={low} />
+      </Suspense>
+      <CameraRig />
+      {low || !bloom ? (
+        <EffectComposer multisampling={low ? 0 : ms}>
+          <ToneMapping mode={ToneMappingMode.AGX} />
+        </EffectComposer>
+      ) : (
+        <EffectComposer multisampling={ms}>
+          <primitive object={guard} />
+          <Bloom mipmapBlur luminanceThreshold={0.95} luminanceSmoothing={0.15} intensity={0.75} radius={0.7} />
+          <ToneMapping mode={ToneMappingMode.AGX} />
+        </EffectComposer>
+      )}
+    </Canvas>
+  );
+}
