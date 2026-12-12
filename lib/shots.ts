@@ -15,46 +15,29 @@ export type Shot = {
   text?: string;
   align?: 'left' | 'right' | 'center';
   shift?: [number, number];   // override of the picture shift (see shiftAt)
-  card?: number;       // pass-through shots only: scroll length its text card stays up while the camera keeps moving
 };
 
-/** A walk: pass-through waypoints whose scroll length is proportional to the distance to the next one,
- *  so the camera keeps one steady pace (WALK_PACE scroll units per metre) from the first to `end`. */
-const WALK_PACE = 0.085;
-function walk(pts: (Omit<Shot, 'fov' | 'hold'> & { fov?: number })[], end: [number, number, number]): Shot[] {
-  return pts.map((p, i) => {
-    const nx = i < pts.length - 1 ? pts[i + 1].pos : end;
-    return { fov: 54, ...p, hold: 0, travel: Math.hypot(nx[0] - p.pos[0], nx[1] - p.pos[1], nx[2] - p.pos[2]) * WALK_PACE };
-  });
-}
-
 export const SHOTS: Shot[] = [
-  // ---- act 1: a short tour of the others, following the red carpet. Our plot is still empty ("réservé").
-  { id: 'hero', pos: [6, -66, 48], target: [0, 0, 3], fov: 30, hold: 0.9, travel: 1.2,
-    kicker: 'UN SALON · 43 EXPOSANTS', title: 'Un salon comme<br/><em>tous les autres</em>', align: 'left' },
-  { id: 'entrance', pos: [1.8, -31, 1.8], target: [1.6, -19, 1.6], fov: 54, hold: 0.6, travel: 5 * WALK_PACE,   // 5 m to the first waypoint, at the walking pace
-    kicker: '01 — LA VISITE', title: 'Suivez<br/><em>le tapis rouge</em>',
-    text: 'Avant de vous montrer ce que nous faisons, regardons ce que tout le monde fait.', align: 'left' },
-  // one continuous walk at eye height along the carpet, door -> our plot: no stop on the way, the cards pass by
-  ...walk([
-    { id: 'w1', pos: [1.8, -26, 1.75], target: [-3, -20.5, 1.6] },
-    { id: 'w2', pos: [0.7, -22.4, 1.75], target: [-8, -22.3, 1.5] },
-    { id: 'shell', pos: [-5, -21.5, 1.75], target: [-14, -23.2, 1.5], card: 1.1, shift: [-0.13, 0],
-      kicker: '02 — LES STANDS ÉQUIPÉS', title: 'Trois cloisons,<br/><em>une enseigne.</em>',
-      text: 'Une table, deux chaises, quelques affiches. Seul le nom change d’un stand à l’autre.', align: 'right' },
-    { id: 'w4', pos: [-11.5, -21.5, 1.75], target: [-20.5, -23, 1.5], shift: [-0.13, 0] },
-    { id: 'w5', pos: [-18, -21.5, 1.75], target: [-25.5, -20.5, 1.5] },
-    { id: 'custom', pos: [-24.2, -20.2, 1.75], target: [-22, -13.5, 1.8], card: 0.95, shift: [0.13, 0],
-      kicker: '03 — LES STANDS SUR MESURE', title: 'C’est propre.<br/><em>C’est déjà vu.</em>',
-      text: 'Un mur imprimé, un comptoir, un écran. Du travail sérieux, et pourtant on passe devant sans ralentir.', align: 'left' },
-    { id: 'w7', pos: [-25.5, -15, 1.75], target: [-22.5, -9, 1.8], shift: [0.13, 0] },
-    { id: 'w8', pos: [-25.4, -11.5, 1.8], target: [-18, -5.5, 2.0] },
-    { id: 'w9', pos: [-24.2, -8.3, 2.3], target: [-11, -4, 2.4] },
-  ], [-17.5, -7.6, 4.0]),
+  // ---- the door: the forecourt at night, the welcome and the two "enter" buttons (the glass doors open as the camera walks up)
+  { id: 'gate', pos: [1.8, -52, 2.1], target: [1.8, -28, 3.3], fov: 46, hold: 0.8, travel: 1.5, shift: [0.19, 0.03],
+    kicker: 'EXORA EVENTS · PAVILLONS D’EXPOSITION', title: 'Prêt pour<br/><em>l’aventure ?</em>',
+    text: 'Bienvenue. Poussez la porte : nous vous faisons visiter le salon, puis nous vous montrons ce que nous y construisons.', align: 'left' },
+  { id: 'door', pos: [1.8, -30.5, 1.75], target: [1.8, -12, 2.2], fov: 56, hold: 0, travel: 0.7 },
+  // ---- act 1: a short tour of the others, from station to station. Our plot is still empty ("réservé").
+  { id: 'hall', pos: [1.8, -24.2, 6.4], target: [0.5, 4, 0.6], fov: 62, hold: 0.8, shift: [0.1, 0.02],
+    kicker: '01 — LE SALON', title: 'Un salon comme<br/><em>tous les autres</em>',
+    text: 'Quarante-trois exposants. Avant de vous montrer ce que nous faisons, regardons ce que tout le monde fait.', align: 'left' },
+  { id: 'shell', pos: [-5, -21.5, 1.75], target: [-14, -23.2, 1.5], fov: 54, hold: 0.8, shift: [-0.13, 0],
+    kicker: '02 — LES STANDS ÉQUIPÉS', title: 'Trois cloisons,<br/><em>une enseigne.</em>',
+    text: 'Une table, deux chaises, quelques affiches. Seul le nom change d’un stand à l’autre.', align: 'right' },
+  { id: 'custom', pos: [-24.2, -20.2, 1.75], target: [-22, -13.5, 1.8], fov: 54, hold: 0.8, travel: 0.6, shift: [0.13, 0],
+    kicker: '03 — LES STANDS SUR MESURE', title: 'C’est propre.<br/><em>C’est déjà vu.</em>',
+    text: 'Un mur imprimé, un comptoir, un écran. Du travail sérieux, et pourtant on passe devant sans ralentir.', align: 'left' },
+  { id: 'via-aisle', pos: [-25.4, -11.5, 2.0], target: [-18, -5.5, 2.0], fov: 52, hold: 0, travel: 0.6 },
   // ---- act 2: the difference
   { id: 'turn', pos: [-17.5, -7.6, 4.0], target: [-1, 2.2, 2.6], fov: 46, hold: 1.0, travel: 1.3,
     kicker: '04 — ET NOUS ?', title: 'Maintenant,<br/><em>regardez.</em>', align: 'right' },
-  { id: 'difference', pos: [11, -22, 17], target: [0, 3, 1.4], fov: 38, hold: 0.9,
+  { id: 'difference', pos: [9.5, -19.5, 8.8], target: [0, 2.5, 1.8], fov: 45, hold: 0.9,   // high under the ceiling, inside the hall
     kicker: '05 — LA DIFFÉRENCE', title: 'Voilà<br/><em>la différence.</em>',
     text: 'Pendant que les autres impriment des cloisons, nous dessinons un lieu : une architecture continue, des matières nobles, une seule ligne de lumière.', align: 'right' },
   { id: 'architecture', pos: [-16.5, -11.5, 7.5], target: [0.5, 0.5, 2], fov: 40, hold: 0.8, shift: [0.24, 0],
@@ -124,7 +107,7 @@ export function holdWindow(id: string) {
   const sp = spans.find((s) => s.k === k && s.kind === 'hold');
   const mv = spans.find((s) => s.k === k && s.kind === 'move');
   const start = (sp ? sp.start : mv ? mv.start : 0) / TOTAL;
-  const end = (sp ? sp.start + sp.len : start * TOTAL + (SHOTS[k].card ?? 0)) / TOTAL;
+  const end = (sp ? sp.start + sp.len : start * TOTAL) / TOTAL;
   return { start, end, moveEnd: mv ? (mv.start + mv.len) / TOTAL : 1 };
 }
 
@@ -140,7 +123,7 @@ export function fovAt(u: number) {
 /** Screen-space shift of the picture (fractions of the viewport), so the subject sits beside the text card and
  *  never under it: a card on the left pushes the picture to the right, a bottom card pushes it up. */
 const RAW: ([number, number] | null)[] = SHOTS.map((s) =>
-  s.shift ? s.shift : !s.title ? null : s.id === 'hero' ? [0, 0.1] : s.align === 'left' ? [0.15, 0] : s.align === 'right' ? [-0.15, 0] : [0, 0.12]);
+  s.shift ? s.shift : !s.title ? null : s.align === 'left' ? [0.15, 0] : s.align === 'right' ? [-0.15, 0] : [0, 0.12]);
 const SHIFTS: [number, number][] = RAW.map((v, k) => {
   if (v) return v;                                   // pass-through waypoints: half-way between their neighbours
   let a = k, b = k;

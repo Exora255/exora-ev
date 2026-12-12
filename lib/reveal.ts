@@ -15,7 +15,7 @@ export const REVEAL_GLSL = /* glsl */ `
   float revealDist(vec3 w) { return length(w.xz - uCenter) + max(w.y, 0.0) * 0.55; }
 `;
 
-export type Kind = 'ours' | 'hall' | 'road';
+export type Kind = 'ours' | 'hall' | 'road' | 'shell';   // shell = walls and ceiling of the hall: they step back less than the other stands
 
 export function patchReveal(mat: THREE.Material, kind: Kind) {
   const ours = kind === 'ours';
@@ -31,7 +31,7 @@ export function patchReveal(mat: THREE.Material, kind: Kind) {
       .replace('#include <common>', `#include <common>
         varying vec3 vRW; uniform float uReveal; uniform float uEdge; uniform float uDim; uniform vec2 uCenter;
         ${REVEAL_GLSL}
-        #define DIM_K ${kind === 'road' ? '0.0' : '1.0'}`)
+        #define DIM_K ${kind === 'road' ? '0.0' : kind === 'shell' ? '0.45' : '1.0'}`)
       .replace('#include <clipping_planes_fragment>', ours ? `#include <clipping_planes_fragment>
         float rv = uReveal - revealDist(vRW);
         if (rv < 0.0) discard;` : '#include <clipping_planes_fragment>')

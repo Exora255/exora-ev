@@ -4,7 +4,8 @@ import { useSyncExternalStore } from 'react';
 /** Shared, mutable experience state. 3D code reads it every frame; React UI subscribes to changes. */
 export const state = {
   progress: 0,          // 0..1 smooth-scroll progress (written by Lenis)
-  entered: false,       // intro gate passed
+  ready: false,         // model loaded, the loading curtain is lifting
+  entered: false,       // "enter" clicked: the scroll is unlocked
   loaded: false,        // GLB ready
   free: false,          // free exploration (OrbitControls)
   sound: false,
