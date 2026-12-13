@@ -1,10 +1,9 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { SHOTS, TOTAL, holdWindow, ramp } from '@/lib/shots';
 import { setState, state, useStore } from '@/lib/store';
-import { lenisRef } from '@/lib/lenis';
+import { lenisRef, tourEnd } from '@/lib/lenis';
 import { startSound, stopSound } from '@/lib/sound';
 import Squeeze from './Squeeze';
 
@@ -36,11 +35,11 @@ export default function Overlay() {
       });
       let idx = 0; wins.forEach((w, i) => { if (p >= w.start - FADE) idx = i; });
       if (idx !== current && counter.current) { current = idx; counter.current.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(CHAPTERS.length).padStart(2, '0')}`; }
+      if (bar.current) bar.current.style.transform = `scaleX(${p})`;
       if (hint.current) hint.current.style.opacity = state.entered ? String(1 - ramp(p, 0, 0.02)) : '0';
     };
     gsap.ticker.add(tick);
-    const st = ScrollTrigger.create({ start: 0, end: 'max', onUpdate: (self) => gsap.set(bar.current, { scaleX: self.progress }) });
-    return () => { gsap.ticker.remove(tick); st.kill(); };
+    return () => { gsap.ticker.remove(tick); };
   }, []);
 
   /** the visitor pushes the door: unlock the scroll, then walk in to the first station on our own */
@@ -50,8 +49,7 @@ export default function Overlay() {
     document.documentElement.classList.remove('locked');
     const lenis = lenisRef.current; if (!lenis) return;
     lenis.start();
-    const max = document.documentElement.scrollHeight - innerHeight;
-    lenis.scrollTo(holdWindow('hall').start * max + 2, { duration: 5.2, easing: (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2) });
+    lenis.scrollTo(holdWindow('hall').start * tourEnd() + 2, { duration: 5.2, easing: (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2) });
   };
 
   const toggleFree = () => {

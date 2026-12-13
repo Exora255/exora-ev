@@ -39,7 +39,7 @@ export default function Squeeze({ html, as = 'h2', className = '', self = false,
     const el = root.current; if (!el) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;   // (touch is ignored in the pointer listener)
     bind();
-    const host = self ? el : (el.closest('.card') as HTMLElement | null) ?? el;   // the element that carries "on"
+    const host = self ? el : (el.closest('.card, .rv') as HTMLElement | null) ?? el;   // the element that carries "on"
     const glyphs = Array.from(el.querySelectorAll<HTMLElement>('.g'));
     const n = glyphs.length;
     const f = new Float32Array(n), sk = new Float32Array(n), dx = new Float32Array(n), dy = new Float32Array(n);

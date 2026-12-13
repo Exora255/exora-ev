@@ -7,6 +7,8 @@ import { ShaderPass, ToneMappingMode } from 'postprocessing';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import Model from './Model';
 import CameraRig from './CameraRig';
+import Laptop from './Laptop';
+import gsap from 'gsap';
 import { B } from '@/lib/shots';
 import { story, FREE } from '@/lib/story';
 import { state } from '@/lib/store';
@@ -75,6 +77,21 @@ function Lights({ low }: { low: boolean }) {
   return <primitive object={lights.g} />;
 }
 
+/** once the visitor is in the 2D site the canvas is hidden behind it: stop rendering until they scroll back */
+function Pause() {
+  const setFrameloop = useThree((s) => s.setFrameloop);
+  useEffect(() => {
+    let running = true;
+    const tick = () => {
+      const run = !state.site || state.free;
+      if (run !== running) { running = run; setFrameloop(run ? 'always' : 'never'); }
+    };
+    gsap.ticker.add(tick);
+    return () => gsap.ticker.remove(tick);
+  }, [setFrameloop]);
+  return null;
+}
+
 export default function Scene({ low }: { low: boolean }) {
   const guard = useMemo(makeGuard, []);
   const q = new URLSearchParams(location.search);
@@ -98,6 +115,8 @@ export default function Scene({ low }: { low: boolean }) {
         <Model low={low} />
       </Suspense>
       <CameraRig />
+      <Laptop />
+      <Pause />
       {low || !bloom ? (
         <EffectComposer multisampling={low ? 0 : ms}>
           <ToneMapping mode={ToneMappingMode.AGX} />

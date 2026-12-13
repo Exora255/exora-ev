@@ -17,7 +17,7 @@ export const REVEAL_GLSL = /* glsl */ `
 
 export type Kind = 'ours' | 'hall' | 'road' | 'shell';   // shell = walls and ceiling of the hall: they step back less than the other stands
 
-export function patchReveal(mat: THREE.Material, kind: Kind) {
+export function patchReveal(mat: THREE.Material, kind: Kind, extra?: (shader: THREE.WebGLProgramParametersWithUniforms) => void, key = '') {
   const ours = kind === 'ours';
   const m = mat as THREE.MeshStandardMaterial;
   if (m.userData.revealPatched) return;
@@ -42,7 +42,8 @@ export function patchReveal(mat: THREE.Material, kind: Kind) {
         vec3 cold = mix(vec3(lum), gl_FragColor.rgb, 0.3) * vec3(0.88, 0.92, 1.0) * 0.5;   // keeps a hint of colour
         gl_FragColor.rgb = mix(gl_FragColor.rgb, cold, uDim * DIM_K);
         #include <tonemapping_fragment>`);
+    extra?.(shader);
   };
-  m.customProgramCacheKey = () => 'reveal-' + kind;
+  m.customProgramCacheKey = () => 'reveal-' + kind + (extra ? '-x' + key : '');
   m.needsUpdate = true;
 }

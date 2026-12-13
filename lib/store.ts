@@ -7,6 +7,7 @@ export const state = {
   ready: false,         // model loaded, the loading curtain is lifting
   entered: false,       // "enter" clicked: the scroll is unlocked
   loaded: false,        // GLB ready
+  site: false,          // scrolled past the laptop dive: the 2D site covers the window
   free: false,          // free exploration (OrbitControls)
   sound: false,
   low: false,           // light quality mode

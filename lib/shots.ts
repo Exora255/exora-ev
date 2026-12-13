@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SCREEN_C, inFront, fillDistance } from './laptop';
 
 /** Blender (Z-up) -> three (Y-up). All scene measurements below are the Blender ones (metres). */
 export const B = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
@@ -70,8 +71,12 @@ export const SHOTS: Shot[] = [
   { id: 'networking', pos: [-3, 23.3, 3.2], target: [-0.5, 10.8, 2.2], fov: 46, hold: 0.8, shift: [-0.17, 0],
     kicker: '13 — DE DOS AUSSI', title: 'On nous<br/><em>reconnaît</em>',
     text: 'Face à l’allée du fond, notre signature en relief. Autour, des dizaines de stands qui se ressemblent. Au centre, celui dont on se souvient.', align: 'right' },
-  { id: 'plan', pos: [0.01, -3, 84], target: [0, 0, 0], fov: 42, hold: 1.2, shift: [0, 0.07],
+  { id: 'plan', pos: [0.01, -3, 84], target: [0, 0, 0], fov: 42, hold: 1.2, travel: 1.4, shift: [0, 0.07],
     kicker: '14 — EUX, ET NOUS', title: 'Construisons votre<br/><em>prochain pavillon</em>', align: 'center' },
+  // ---- the hand-off: down to the reception counter, where a laptop shows our website; the camera dives into its screen
+  { id: 'via-front', pos: [-2.4, -15.5, 4.4], target: [-4.2, -3.2, 1.2], fov: 48, hold: 0, travel: 0.9 },
+  { id: 'desk', pos: [-4.2, -4.55, 1.68], target: SCREEN_C, fov: 36, hold: 0.8, travel: 1.0, shift: [0, 0] },
+  { id: 'screen', pos: inFront(fillDistance(40)), target: SCREEN_C, fov: 40, hold: 0.5, shift: [0, 0] },
 ];
 
 // ------------------------------------------------------------------ scroll -> curve parameter
@@ -139,3 +144,8 @@ export function shiftAt(u: number): [number, number] {
 
 /** 0..1 ramp between two progress values */
 export const ramp = (p: number, a: number, b: number) => THREE.MathUtils.clamp((p - a) / (b - a), 0, 1);
+
+/** 0 before the walk up to the laptop, 1 on the screen shot: used to widen the lens on narrow (portrait) windows so the
+ *  screen's width, not its height, fills the frame at the end of the dive */
+const U_DESK = SHOTS.findIndex((x) => x.id === 'desk') / (n - 1);
+export const diveBlend = (u: number) => THREE.MathUtils.clamp((u - U_DESK) / (1 - U_DESK), 0, 1);

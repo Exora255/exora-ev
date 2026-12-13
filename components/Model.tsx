@@ -10,8 +10,27 @@ const ROAD = ['Carpet', 'LED_Carpet'];   // the red carpet keeps its colour: it 
 import { story, REVEAL_MAX, FREE } from '@/lib/story';
 import { useThree } from '@react-three/fiber';
 import { state } from '@/lib/store';
+import LM_OBJECTS from '@/lib/lightmap-objects.json';
+import { antiTile } from '@/lib/antitile';
+import { DOOR_TRAVEL, FOLIAGE, isGlass, dressExt, patchBaked, patchLit, patchGlass, entUniforms } from '@/lib/entrance';
 
-const URL = '/models/exora.glb?v=15';   // bump after each Blender export (files are cached as immutable)
+const URL = '/models/exora.glb?v=20';
+let pavLm: THREE.Texture | null = null;           // the pavilion atlas (uv1); loaded with the model
+let entLm: THREE.Texture | null = null;           // the entrance atlas (uv1)
+const lmUniforms = { uLmLight: { value: 1 } };    // follows the story's "lumière" beat
+const LM_V = 5;          // bump after re-baking the lightmaps
+const ENT_LM_SCALE = 2;   // the entrance atlas stores irradiance / 2
+const LM_SCALE = 4;      // the lightmaps store irradiance / 4 (sRGB encoded), see scripts/exora/lightmap_png.py   // bump after each Blender export (files are cached as immutable)
+const TEX_V = 4;           // bump after re-running scripts/exora/prep_textures.py
+const SLAB = 6;            // metres: one concrete texture tile = one slab between saw-cut joints
+const CARPET_TILE = 0.75;  // metres covered by one carpet texture tile
+const FABRIC = /^(Carpet_Burgundy|Rug_)/;   // the red carpet and the lounge rugs
+const tex = (f: string, srgb: boolean, rep = 1) => {
+  const t = new THREE.TextureLoader().load(`/textures/${f}.jpg?v=${TEX_V}`);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = 8;
+  return t;
+};
 const PAVILION = ['Frame_', 'Panel_', 'Roof_Hood', 'Hood_Supports', 'Slats_', 'Platform_', 'Canopy_', 'LED_Frame', 'LED_Fascia',
   'LED_Canopy', 'LED_Reception', 'Reception_', 'Lounge_', 'Meeting_', 'Chandelier', 'Display_', 'Suite_', 'LED_Suite', 'Guest_'];
 export const HALL_W = 64, HALL_D = 56;   // metres (enlarged from 38 x 32)
@@ -20,7 +39,6 @@ const PAV_FLOOR = ['Platform_Floor_Stone', 'Platform_Base'];
 // "ours": everything that appears at the difference beat (the pavilion, its furniture, plants and guests)
 const NEVER_OURS = ['Truss', 'Hall_', 'Ceiling', 'Light_Fixture', 'Carpet', 'Stand_', 'Visitor_', 'Outside', 'Ext_'];
 const NO_SHADOW = /^(Hall_Skin|Hall_Ceiling|Hall_Pilasters|Ext_)/;   // single-sided skins, the ceiling (it would shade the whole hall) and the forecourt
-const DOOR_TRAVEL = 3.32;                                              // metres each glass leaf slides to open
 function isOurs(o: THREE.Mesh, g: THREE.BufferGeometry) {
   if (within(o, NEVER_OURS)) return false;
   if (within(o, PAVILION) || within(o, PAV_FLOOR)) return true;
@@ -38,15 +56,15 @@ function inVitrine(g: THREE.BufferGeometry) {
   return c.x > 2.9 && c.x < 4.4 && -c.z > 6.6 && -c.z < 8.2 && c.y > 1.02 && c.y < 2.0;
 }
 
-const within = (o: THREE.Object3D, list: string[]) => {
-  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (list.some((k) => p!.name.startsWith(k))) return true;
+const within = (o: THREE.Object3D, list: string[], names?: Set<string>) => {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (list.some((k) => p!.name.startsWith(k)) || names?.has(p.name)) return true;
   return false;
 };
 
 /** world-space copy keeping only position/normal/uv, with degenerate normals replaced (they produce NaN -> black bloom) */
-function bake(o: THREE.Mesh) {
+function bake(o: THREE.Mesh, lm = false) {
   const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', ...(lm ? ['uv1'] : [])].includes(k)) g.deleteAttribute(k);
   if (!g.attributes.normal) g.computeVertexNormals();
   const n = g.attributes.normal as THREE.BufferAttribute;
   for (let i = 0; i < n.count; i++) {
@@ -59,31 +77,60 @@ function bake(o: THREE.Mesh) {
   return g;
 }
 
+/** a real loop-pile carpet: Poly Haven "dirty_carpet" fibres (neutral grey, tinted by the colour), its normal map and a
+ *  fabric sheen, the soft glow a pile takes at grazing angles; one material per source material */
+const fabrics = new Map<string, THREE.MeshPhysicalMaterial>();
+function fabric(src: THREE.MeshStandardMaterial) {
+  if (fabrics.has(src.uuid)) return fabrics.get(src.uuid)!;
+  const red = src.name.startsWith('Carpet_Burgundy');
+  const color = red ? new THREE.Color().setRGB(0.24, 0.014, 0.02) : src.color.clone().multiplyScalar(2);   // linear; the pile map averages 0.5
+  const m = new THREE.MeshPhysicalMaterial({
+    name: src.name, color, map: tex('pile_diff', true), normalMap: tex('pile_nor', false), roughness: 1, metalness: 0,
+    sheen: 1, sheenRoughness: 0.5, sheenColor: red ? new THREE.Color().setRGB(0.32, 0.02, 0.03) : color.clone().multiplyScalar(0.8),   // a sheen of the pile's own colour: whitish turns red carpet pink
+  });
+  m.normalScale.set(0.9, 0.9);
+  m.userData.carpet = true;
+  fabrics.set(src.uuid, m);
+  return m;
+}
+
 type Glow = { mat: THREE.MeshStandardMaterial; base: number; delay: number };
 const isGlow = (m: THREE.MeshStandardMaterial) => !!m.emissive && m.emissive.r + m.emissive.g + m.emissive.b > 0.05;
 
 export default function Model({ low }: { low: boolean }) {
   const gltf = useGLTF(URL, '/draco/');
+  if (!pavLm) {
+    pavLm = new THREE.TextureLoader().load(`/lightmaps/pavilion.webp?v=${LM_V}`);
+    pavLm.colorSpace = THREE.SRGBColorSpace; pavLm.flipY = false; pavLm.channel = 1; pavLm.anisotropy = 4;   // glTF convention, second UV set
+    entLm = new THREE.TextureLoader().load(`/lightmaps/entrance.webp?v=${LM_V}`);
+    entLm.colorSpace = THREE.SRGBColorSpace; entLm.flipY = false; entLm.channel = 1; entLm.anisotropy = 4;
+  }
 
   const camera = useThree((s) => s.camera);
   const { root, glows, oursCasters, ceil, doors } = useMemo(() => {
     const scene = gltf.scene;
     scene.updateMatrixWorld(true);
     type Zone = 'main' | 'ceil' | 'doorL' | 'doorR' | 'flat';
-    const groups = new Map<string, { mat: THREE.Material; kind: Kind; mini: boolean; zone: Zone; geos: THREE.BufferGeometry[] }>();
+    const groups = new Map<string, { mat: THREE.Material; kind: Kind; mini: boolean; zone: Zone; lm: boolean; ext: boolean; geos: THREE.BufferGeometry[] }>();
+    const lmSet = new Set<string>(LM_OBJECTS as string[]);
+    const ee = new URLSearchParams(location.search).get('ee');   // look-dev: exposure of the entrance's light
+    if (ee) entUniforms.uEntExp.value = Number(ee);
     scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || Array.isArray(mesh.material) || mesh.name.startsWith('Hall_Floor_Concrete')) return;
       if (/^(Carpet_Gold|Platform_Gold)/.test(mesh.name)) return;   // 2 cm gold piping: under a pixel wide from most cameras, it only flickers
-      const g = bake(mesh);
+      if (within(mesh, ['Reception_Laptop'])) return;   // the counter keeps one laptop only: ours (components/Laptop.tsx), facing the visitor
+      const lm = !!mesh.geometry.attributes.uv1 && within(mesh, [], lmSet);   // baked in Cycles (scripts/exora/bake_pavilion.py)
+      const g = bake(mesh, lm);
       const kind: Kind = isOurs(mesh, g) ? 'ours' : within(mesh, ROAD) ? 'road' : within(mesh, SHELL) ? 'shell' : 'hall';
       const mini = kind === 'ours' && inVitrine(g);          // the 1:14 model: its LEDs must not bloom
       // zones: the ceiling hides when the camera is above it, each door leaf slides on its own, "flat" casts no shadow
       const zone: Zone = within(mesh, ['Hall_Ceiling']) ? 'ceil' : within(mesh, ['Ext_Door_L']) ? 'doorL' : within(mesh, ['Ext_Door_R']) ? 'doorR'
         : NO_SHADOW.test(mesh.name) || within(mesh, ['Ext_', 'Hall_Skin', 'Hall_Pilasters']) ? 'flat' : 'main';
-      const key = mesh.material.uuid + ':' + kind + (mini ? ':mini' : '') + ':' + zone;
-      const own = kind !== 'hall' || zone === 'doorL' || zone === 'doorR';          // these get their own copy of the material
-      if (!groups.has(key)) groups.set(key, { mat: own ? mesh.material.clone() : mesh.material, kind, mini, zone, geos: [] });
+      const ext = within(mesh, ['Ext_']);                    // the entrance: a night scene with its own light (lib/entrance.ts)
+      const key = mesh.material.uuid + ':' + kind + (mini ? ':mini' : '') + ':' + zone + (lm ? ':lm' : '') + (ext ? ':ext' : '');
+      const own = kind !== 'hall' || zone === 'doorL' || zone === 'doorR' || ext;   // these get their own copy of the material
+      if (!groups.has(key)) groups.set(key, { mat: own || lm ? mesh.material.clone() : mesh.material, kind, mini, zone, lm, ext, geos: [] });
       groups.get(key)!.geos.push(g);
     });
     const root = new THREE.Group();
@@ -91,33 +138,63 @@ export default function Model({ low }: { low: boolean }) {
     const oursCasters: THREE.Mesh[] = [];
     const ceil: THREE.Mesh[] = [];
     const doors: { mesh: THREE.Mesh; dir: number }[] = [];
-    for (const { mat, kind, mini, zone, geos } of groups.values()) {
+    for (const { mat, kind, mini, zone, lm, ext, geos } of groups.values()) {
       const ours = kind === 'ours';
       const merged = mergeGeometries(geos, false);
       geos.forEach((g) => g.dispose());
       if (!merged) continue;
-      const m = mat as THREE.MeshStandardMaterial;
+      let m = mat as THREE.MeshStandardMaterial;
       if (mini && m.emissive) m.emissiveIntensity *= 0.06;
       if (m.name.startsWith('Suite_Print') || m.name.startsWith('Suite_Projects_Reel')) m.emissiveIntensity *= 0.35;   // prints: no bloom halo
       if (/Gold/.test(m.name)) { m.metalness = 0.45; m.roughness = 0.5; }   // brand gold: reads as gold in a dim hall without sparkling in the bloom
       if (m.name.startsWith('Stand_Screen')) m.emissiveIntensity = 0.95;                                                // competitor screens and lightboxes: lit, no halo
       if (m.name.startsWith('Stand_Print')) { m.emissiveIntensity = 0.16; m.roughness = 0.62; }
-      if ((zone === 'doorL' || zone === 'doorR') && m.transparent) { m.opacity = 0.07; m.color.setScalar(0.5); }           // clearer glass in the entrance doors
       if (m.name.startsWith('Hall_Finish')) m.emissiveIntensity = 0.6;                                                  // walls: their light is painted in the texture
       if (m.name.startsWith('Hall_Ceiling_Coffer')) m.emissiveIntensity = 1.15;
-      if (m.name.startsWith('Ext_Facade')) { m.emissiveIntensity = 0.8; m.color.setScalar(0.3); }                      // night: the painted washes carry the facade
-      if (m.name.startsWith('Ext_Brass')) { m.emissive = m.color.clone(); m.emissiveIntensity = 0.22; }
-      if (m.name.startsWith('Ext_Paving')) m.color.setScalar(0.75);
-      if (m.name.startsWith('Ext_Zellige')) m.emissiveIntensity = 0.5;
-      if (m.map && /^(Hall_Ceiling_Coffer|Ext_Paving|Ext_Zellige|Ext_Facade)/.test(m.name)) { m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping; m.map.anisotropy = 16; }                         // printed walls read as lit by their own spots
-      patchReveal(m, kind);
+      if (FABRIC.test(m.name)) m = fabric(m);
+      if (m.userData.carpet) {   // planar UVs from the world position: the texture keeps its real size along the curves
+        const p = merged.attributes.position as THREE.BufferAttribute, uv = merged.attributes.uv as THREE.BufferAttribute;
+        for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / CARPET_TILE, p.getZ(i) / CARPET_TILE);
+        uv.needsUpdate = true;
+      }
+      if (m.map && /^(Hall_Ceiling_Coffer|Ext_Zellige)/.test(m.name)) { m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping; m.map.anisotropy = 16; }                         // printed walls read as lit by their own spots
+      if (ext) {
+        dressExt(m, merged, tex);
+        const glowing = isGlow(m);
+        if (lm) {
+          m.lightMap = entLm; m.lightMapIntensity = ENT_LM_SCALE * Math.PI;
+          patchReveal(m, kind, (shader) => { patchBaked(shader); if (m.userData.carpet) antiTile(shader, 0.12, 0.6); }, m.userData.carpet ? 'entlmc' : 'entlm');
+        } else if (isGlass(m.name)) patchReveal(m, kind, patchGlass, 'entglass');
+        else if (FOLIAGE.test(m.name)) {
+          // a crown lit from below lets the light through (every leaf shows a lit side); the low shrubs keep more shading
+          const crown = m.name.startsWith('Ext_Tree');
+          patchReveal(m, kind, patchLit(crown ? 2.2 : 0.9, true), crown ? 'entleaf' : 'entshrub');
+        }
+        else if (!glowing) patchReveal(m, kind, patchLit(0.25, false), 'entlit');
+        else patchReveal(m, kind);
+      } else if (lm) {
+        // the baked light replaces all diffuse lighting; the realtime lights keep only their glossy highlights
+        m.lightMap = pavLm; m.lightMapIntensity = LM_SCALE * Math.PI;
+        patchReveal(m, kind, (shader) => {
+          Object.assign(shader.uniforms, lmUniforms);
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nuniform float uLmLight;')
+            .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+              #ifdef USE_LIGHTMAP
+                irradiance = texture2D(lightMap, vLightMapUv).rgb * lightMapIntensity * uLmLight;
+              #endif`)
+            .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse = vec3(0.0);');
+          if (m.userData.carpet) antiTile(shader, 0.12, 0.6);
+        }, m.userData.carpet ? 'lmc' : 'lm');
+      } else if (m.userData.carpet) patchReveal(m, kind, (shader) => antiTile(shader, 0.18, 0.35), 'carpet');
+      else patchReveal(m, kind);
       const mesh = new THREE.Mesh(merged, m);
       const glowing = isGlow(m);
       mesh.castShadow = !glowing && !low && zone === 'main';
       if (zone === 'ceil') ceil.push(mesh);
       if (zone === 'doorL') doors.push({ mesh, dir: 1 }); if (zone === 'doorR') doors.push({ mesh, dir: -1 });   // three x = Blender x; left leaf goes to -x
       if (ours && mesh.castShadow) oursCasters.push(mesh);   // shadows only once the pavilion exists
-      mesh.receiveShadow = !glowing;
+      mesh.receiveShadow = !glowing && !ext;
       if (m.map && m.map.anisotropy < 8) m.map.anisotropy = /^(Stand_|Hall_Finish)/.test(m.name) ? 8 : 4;
       if (m.emissiveMap) m.emissiveMap.anisotropy = m.map ? m.map.anisotropy : 4;
       if (glowing && ours && !mini) glows.push({ mat: m, base: m.emissiveIntensity, delay: glows.length * 0.13 });
@@ -127,12 +204,46 @@ export default function Model({ low }: { low: boolean }) {
     return { root, glows, oursCasters, ceil, doors };
   }, [gltf, low]);
 
-  const floorMesh = useMemo(() => {
-    const mat = new THREE.MeshStandardMaterial({ map: slabTexture(), roughness: 0.42, metalness: 0 });
-    patchReveal(mat, 'hall');
+  // the floor is lit by two lightmaps baked in Cycles (scripts/exora/bake_floor.py): act 1 without the pavilion, then with it.
+  // They replace all diffuse light on the floor (no realtime shadows needed); the spots still leave glossy highlights.
+  const { floorMesh, floorLm } = useMemo(() => {
+    const load = (f: string) => {
+      const t = new THREE.TextureLoader().load(f); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+    };
+    const lmA = load(`/lightmaps/floor_A.webp?v=${LM_V}`), lmB = load(`/lightmaps/floor_B.webp?v=${LM_V}`);
+    const floorLm = { uLmB: { value: lmB }, uLmMix: { value: 0 } };
+    // polished concrete (Poly Haven "smooth_concrete_floor", made grey, joint on the tile border): stains and scratches
+    // in the colour, rougher scratches and joints in the roughness map, so the spots' reflections break up like on a real slab
+    const [rx, ry] = [HALL_W / SLAB, HALL_D / SLAB];
+    const fix = (t: THREE.Texture) => { t.repeat.set(rx, ry); t.anisotropy = 16; return t; };
+    const mat = new THREE.MeshStandardMaterial({
+      map: fix(tex('concrete_diff', true)), normalMap: fix(tex('concrete_nor', false)), roughnessMap: fix(tex('concrete_rough', false)),
+      roughness: 1, metalness: 0, lightMap: lmA, lightMapIntensity: LM_SCALE * Math.PI,
+    });
+    mat.normalScale.set(0.6, 0.6);
+    patchReveal(mat, 'hall', (shader) => {
+      Object.assign(shader.uniforms, floorLm);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uLmB; uniform float uLmMix;')
+        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+          #ifdef USE_LIGHTMAP
+            vec3 lmT = mix(texture2D(lightMap, vLightMapUv).rgb, texture2D(uLmB, vLightMapUv).rgb, uLmMix);
+            irradiance = lmT * lightMapIntensity;
+          #endif`)
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse = vec3(0.0);')
+        // saw-cut joints every SLAB metres, drawn from the world position (antialiased): darker and matte
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          vec2 jg = abs(fract(vRW.xz / ${SLAB.toFixed(1)} + 0.5) - 0.5) * ${SLAB.toFixed(1)};
+          vec2 jw = fwidth(vRW.xz) * 0.75;
+          vec2 jl = 1.0 - smoothstep(vec2(0.003), vec2(0.003) + jw, jg);
+          float joint = max(jl.x, jl.y) * clamp(0.008 / max(jw.x + jw.y, 0.008), 0.0, 1.0);
+          diffuseColor.rgb *= 1.0 - 0.65 * joint;
+          roughnessFactor = mix(roughnessFactor, 1.0, joint);`);
+      antiTile(shader, 0.22, 0.09);
+    }, 'floor');
     const m = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, HALL_D), mat);
-    m.rotation.x = -Math.PI / 2; m.position.y = 0.002; m.receiveShadow = true;
-    return m;
+    m.rotation.x = -Math.PI / 2; m.position.y = 0.002; m.receiveShadow = false;
+    return { floorMesh: m, floorLm };
   }, []);
 
   // act 1: our plot is empty, taped off and marked "réservé"
@@ -174,6 +285,8 @@ export default function Model({ low }: { low: boolean }) {
     const s = state.free ? FREE : story(state.progress);
     revealUniforms.uReveal.value = s.reveal;
     revealUniforms.uDim.value = s.dim;
+    lmUniforms.uLmLight.value = 0.35 + 0.65 * s.light;                         // the pavilion's own lamps come on with the build
+    floorLm.uLmMix.value = THREE.MathUtils.smoothstep(s.reveal, 0, REVEAL_MAX);   // the floor light follows the build
     const cast = s.reveal >= REVEAL_MAX * 0.5;
     for (const m of oursCasters) m.castShadow = cast;
     revealUniforms.uEdge.value = 1 - THREE.MathUtils.smoothstep(s.reveal, REVEAL_MAX * 0.8, REVEAL_MAX);
@@ -226,22 +339,6 @@ function reservedTexture() {
   g.fillStyle = 'rgba(236,228,214,0.5)'; g.font = '500 46px ui-monospace, monospace';
   g.fillText('A · 01   —   13,5 × 15,6 M', W / 2, H * 0.6 + 170);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-
-function slabTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 512;
-  const g = c.getContext('2d')!;
-  const grd = g.createRadialGradient(256, 256, 40, 256, 256, 380);
-  grd.addColorStop(0, '#3a3938'); grd.addColorStop(1, '#2e2d2d');
-  g.fillStyle = grd; g.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 2500; i++) {
-    g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${Math.random() * 0.035})`;
-    g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
-  }
-  g.strokeStyle = 'rgba(10,10,10,.85)'; g.lineWidth = 3; g.strokeRect(0, 0, 512, 512);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(HALL_W / 6, HALL_D / 6); t.anisotropy = 8;
   return t;
 }
 

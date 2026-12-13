@@ -7,6 +7,7 @@ import { setState } from '@/lib/store';
 import Intro from './Intro';
 import Overlay from './Overlay';
 import SmoothScroll from './SmoothScroll';
+import Site from './Site';
 
 const Scene = dynamic(() => import('./Scene'), { ssr: false });
 
@@ -22,6 +23,7 @@ export default function Experience() {
       <Intro />
       {/* scroll length: one viewport per unit of the camera timeline */}
       <div className="scroller" style={{ height: `${Math.round(TOTAL * 85 + 100)}vh` }} aria-hidden />
+      <Site />
     </>
   );
 }
