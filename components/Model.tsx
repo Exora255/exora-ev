@@ -14,21 +14,25 @@ import LM_OBJECTS from '@/lib/lightmap-objects.json';
 import { antiTile } from '@/lib/antitile';
 import { DOOR_TRAVEL, FOLIAGE, isGlass, dressExt, patchBaked, patchLit, patchGlass, entUniforms } from '@/lib/entrance';
 
-const URL = '/models/exora.glb?v=20';
-let pavLm: THREE.Texture | null = null;           // the pavilion atlas (uv1); loaded with the model
-let entLm: THREE.Texture | null = null;           // the entrance atlas (uv1)
+const URL = '/models/exora.glb?v=21';
 const lmUniforms = { uLmLight: { value: 1 } };    // follows the story's "lumière" beat
-const LM_V = 5;          // bump after re-baking the lightmaps
+const LM_V = 6;          // bump after re-baking or resizing the lightmaps
 const ENT_LM_SCALE = 2;   // the entrance atlas stores irradiance / 2
-const LM_SCALE = 4;      // the lightmaps store irradiance / 4 (sRGB encoded), see scripts/exora/lightmap_png.py   // bump after each Blender export (files are cached as immutable)
-const TEX_V = 4;           // bump after re-running scripts/exora/prep_textures.py
+const LM_SCALE = 4;      // the lightmaps store irradiance / 4 (sRGB encoded), see scripts/exora/lightmap_png.py
+const TEX_V = 5;           // bump after re-running scripts/exora/prep_textures.py
 const SLAB = 6;            // metres: one concrete texture tile = one slab between saw-cut joints
 const CARPET_TILE = 0.75;  // metres covered by one carpet texture tile
 const FABRIC = /^(Carpet_Burgundy|Rug_)/;   // the red carpet and the lounge rugs
-const tex = (f: string, srgb: boolean, rep = 1) => {
-  const t = new THREE.TextureLoader().load(`/textures/${f}.jpg?v=${TEX_V}`);
+const texLoader = new THREE.TextureLoader();
+const tex = (f: string, srgb: boolean, low = false, rep = 1) => {
+  const t = texLoader.load(`/textures/${low ? 'low/' : ''}${f}.jpg?v=${TEX_V}`);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = 8;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = low ? 4 : 8;
+  return t;
+};
+const lmTex = (name: string, low = false) => {
+  const t = texLoader.load(`/lightmaps/${low ? 'low/' : ''}${name}.webp?v=${LM_V}`);
+  t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.channel = 1; t.anisotropy = low ? 4 : 8;
   return t;
 };
 const PAVILION = ['Frame_', 'Panel_', 'Roof_Hood', 'Hood_Supports', 'Slats_', 'Platform_', 'Canopy_', 'LED_Frame', 'LED_Fascia',
@@ -64,7 +68,7 @@ const within = (o: THREE.Object3D, list: string[], names?: Set<string>) => {
 /** world-space copy keeping only position/normal/uv, with degenerate normals replaced (they produce NaN -> black bloom) */
 function bake(o: THREE.Mesh, lm = false) {
   const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', ...(lm ? ['uv1'] : [])].includes(k)) g.deleteAttribute(k);
+  for (const k in g.attributes) if (k !== 'position' && k !== 'normal' && k !== 'uv' && !(lm && k === 'uv1')) g.deleteAttribute(k);
   if (!g.attributes.normal) g.computeVertexNormals();
   const n = g.attributes.normal as THREE.BufferAttribute;
   for (let i = 0; i < n.count; i++) {
@@ -72,7 +76,12 @@ function bake(o: THREE.Mesh, lm = false) {
     if (!(l > 1e-6)) n.setXYZ(i, 0, 1, 0); else n.setXYZ(i, x / l, y / l, z / l);
   }
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-  if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
+  if (!g.index) {
+    const cnt = g.attributes.position.count;
+    const idx = cnt > 65535 ? new Uint32Array(cnt) : new Uint16Array(cnt);
+    for (let i = 0; i < cnt; i++) idx[i] = i;
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+  }
   g.morphAttributes = {};
   return g;
 }
@@ -80,17 +89,18 @@ function bake(o: THREE.Mesh, lm = false) {
 /** a real loop-pile carpet: Poly Haven "dirty_carpet" fibres (neutral grey, tinted by the colour), its normal map and a
  *  fabric sheen, the soft glow a pile takes at grazing angles; one material per source material */
 const fabrics = new Map<string, THREE.MeshPhysicalMaterial>();
-function fabric(src: THREE.MeshStandardMaterial) {
-  if (fabrics.has(src.uuid)) return fabrics.get(src.uuid)!;
+function fabric(src: THREE.MeshStandardMaterial, low: boolean) {
+  const cacheKey = `${src.uuid}:${low ? 1 : 0}`;
+  if (fabrics.has(cacheKey)) return fabrics.get(cacheKey)!;
   const red = src.name.startsWith('Carpet_Burgundy');
   const color = red ? new THREE.Color().setRGB(0.24, 0.014, 0.02) : src.color.clone().multiplyScalar(2);   // linear; the pile map averages 0.5
   const m = new THREE.MeshPhysicalMaterial({
-    name: src.name, color, map: tex('pile_diff', true), normalMap: tex('pile_nor', false), roughness: 1, metalness: 0,
-    sheen: 1, sheenRoughness: 0.5, sheenColor: red ? new THREE.Color().setRGB(0.32, 0.02, 0.03) : color.clone().multiplyScalar(0.8),   // a sheen of the pile's own colour: whitish turns red carpet pink
+    name: src.name, color, map: tex('pile_diff', true, low), normalMap: tex('pile_nor', false, low), roughness: 1, metalness: 0,
+    sheen: low ? 0 : 1, sheenRoughness: 0.5, sheenColor: red ? new THREE.Color().setRGB(0.32, 0.02, 0.03) : color.clone().multiplyScalar(0.8),   // a sheen of the pile's own colour: whitish turns red carpet pink
   });
   m.normalScale.set(0.9, 0.9);
   m.userData.carpet = true;
-  fabrics.set(src.uuid, m);
+  fabrics.set(cacheKey, m);
   return m;
 }
 
@@ -99,23 +109,23 @@ const isGlow = (m: THREE.MeshStandardMaterial) => !!m.emissive && m.emissive.r +
 
 export default function Model({ low }: { low: boolean }) {
   const gltf = useGLTF(URL, '/draco/');
-  if (!pavLm) {
-    pavLm = new THREE.TextureLoader().load(`/lightmaps/pavilion.webp?v=${LM_V}`);
-    pavLm.colorSpace = THREE.SRGBColorSpace; pavLm.flipY = false; pavLm.channel = 1; pavLm.anisotropy = 4;   // glTF convention, second UV set
-    entLm = new THREE.TextureLoader().load(`/lightmaps/entrance.webp?v=${LM_V}`);
-    entLm.colorSpace = THREE.SRGBColorSpace; entLm.flipY = false; entLm.channel = 1; entLm.anisotropy = 4;
-  }
+  const maxAniso = low ? 4 : 8;
 
   const camera = useThree((s) => s.camera);
   const { root, glows, oursCasters, ceil, doors } = useMemo(() => {
+    const pavLm = lmTex('pavilion', low);
+    const entLm = lmTex('entrance', low);
+    const texForExt = (f: string, srgb: boolean, rep = 1) => tex(f, srgb, low, rep);
     const scene = gltf.scene;
     scene.updateMatrixWorld(true);
     type Zone = 'main' | 'ceil' | 'doorL' | 'doorR' | 'flat';
-    const groups = new Map<string, { mat: THREE.Material; kind: Kind; mini: boolean; zone: Zone; lm: boolean; ext: boolean; geos: THREE.BufferGeometry[] }>();
+    const groups = new Map<string, { mat: THREE.Material; kind: Kind; mini: boolean; zone: Zone; lm: boolean; ext: boolean; mlap: boolean; btab: boolean; geos: THREE.BufferGeometry[] }>();
     const lmSet = new Set<string>(LM_OBJECTS as string[]);
+    const lapRoots: THREE.Object3D[] = [];
     const ee = new URLSearchParams(location.search).get('ee');   // look-dev: exposure of the entrance's light
     if (ee) entUniforms.uEntExp.value = Number(ee);
     scene.traverse((o) => {
+      if (/^Suite_Meeting_Laptop_\d+$/.test(o.name)) lapRoots.push(o);
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || Array.isArray(mesh.material) || mesh.name.startsWith('Hall_Floor_Concrete')) return;
       if (/^(Carpet_Gold|Platform_Gold)/.test(mesh.name)) return;   // 2 cm gold piping: under a pixel wide from most cameras, it only flickers
@@ -128,9 +138,11 @@ export default function Model({ low }: { low: boolean }) {
       const zone: Zone = within(mesh, ['Hall_Ceiling']) ? 'ceil' : within(mesh, ['Ext_Door_L']) ? 'doorL' : within(mesh, ['Ext_Door_R']) ? 'doorR'
         : NO_SHADOW.test(mesh.name) || within(mesh, ['Ext_', 'Hall_Skin', 'Hall_Pilasters']) ? 'flat' : 'main';
       const ext = within(mesh, ['Ext_']);                    // the entrance: a night scene with its own light (lib/entrance.ts)
-      const key = mesh.material.uuid + ':' + kind + (mini ? ':mini' : '') + ':' + zone + (lm ? ':lm' : '') + (ext ? ':ext' : '');
-      const own = kind !== 'hall' || zone === 'doorL' || zone === 'doorR' || ext;   // these get their own copy of the material
-      if (!groups.has(key)) groups.set(key, { mat: own || lm ? mesh.material.clone() : mesh.material, kind, mini, zone, lm, ext, geos: [] });
+      const mlap = within(mesh, ['Suite_Meeting_Laptop_']) && !within(mesh, ['Suite_Meeting_Laptop_Screen_']) && mesh.material.name === 'Steel_Brushed';
+      const btab = within(mesh, ['Suite_Meeting_Table']) && mesh.material.name === 'Marble_Calacatta';
+      const key = mesh.material.uuid + ':' + kind + (mini ? ':mini' : '') + ':' + zone + (lm ? ':lm' : '') + (ext ? ':ext' : '') + (mlap ? ':mlap' : '') + (btab ? ':btab' : '');
+      const own = kind !== 'hall' || zone === 'doorL' || zone === 'doorR' || ext || mlap || btab;   // these get their own copy of the material
+      if (!groups.has(key)) groups.set(key, { mat: own || lm ? mesh.material.clone() : mesh.material, kind, mini, zone, lm, ext, mlap, btab, geos: [] });
       groups.get(key)!.geos.push(g);
     });
     const root = new THREE.Group();
@@ -138,7 +150,7 @@ export default function Model({ low }: { low: boolean }) {
     const oursCasters: THREE.Mesh[] = [];
     const ceil: THREE.Mesh[] = [];
     const doors: { mesh: THREE.Mesh; dir: number }[] = [];
-    for (const { mat, kind, mini, zone, lm, ext, geos } of groups.values()) {
+    for (const { mat, kind, mini, zone, lm, ext, mlap, btab, geos } of groups.values()) {
       const ours = kind === 'ours';
       const merged = mergeGeometries(geos, false);
       geos.forEach((g) => g.dispose());
@@ -146,20 +158,32 @@ export default function Model({ low }: { low: boolean }) {
       let m = mat as THREE.MeshStandardMaterial;
       if (mini && m.emissive) m.emissiveIntensity *= 0.06;
       if (m.name.startsWith('Suite_Print') || m.name.startsWith('Suite_Projects_Reel')) m.emissiveIntensity *= 0.35;   // prints: no bloom halo
+      if (m.name.startsWith('Suite_Laptop_Slide')) { m.emissiveIntensity = 0.45; m.roughness = 0.55; }
+      if (btab) { m.color.set('#08080a'); m.roughness = 0.38; m.metalness = 0.02; }   // rich black marble boardroom table
+      if (mlap) { m.color.set('#848992'); m.roughness = 0.68; m.metalness = 0.06; }   // even matte space-grey laptop shell (no harsh glare or black backs)
       if (/Gold/.test(m.name)) { m.metalness = 0.45; m.roughness = 0.5; }   // brand gold: reads as gold in a dim hall without sparkling in the bloom
       if (m.name.startsWith('Stand_Screen')) m.emissiveIntensity = 0.95;                                                // competitor screens and lightboxes: lit, no halo
       if (m.name.startsWith('Stand_Print')) { m.emissiveIntensity = 0.16; m.roughness = 0.62; }
       if (m.name.startsWith('Hall_Finish')) m.emissiveIntensity = 0.6;                                                  // walls: their light is painted in the texture
       if (m.name.startsWith('Hall_Ceiling_Coffer')) m.emissiveIntensity = 1.15;
-      if (FABRIC.test(m.name)) m = fabric(m);
+      if (FABRIC.test(m.name)) m = fabric(m, low);
+      if (kind === 'road' && !ext && m.userData.carpet) {
+        // inside hall carpet: keep vivid pure crimson (high R, near-zero G/B) so hall light never washes it pink or dark brown
+        m.color.setRGB(0.27, 0.002, 0.003);
+        if ('sheen' in m) {
+          (m as THREE.MeshPhysicalMaterial).sheen = low ? 0 : 0.25;
+          (m as THREE.MeshPhysicalMaterial).sheenRoughness = 0.72;
+          (m as THREE.MeshPhysicalMaterial).sheenColor.setRGB(0.28, 0.003, 0.005);
+        }
+      }
       if (m.userData.carpet) {   // planar UVs from the world position: the texture keeps its real size along the curves
         const p = merged.attributes.position as THREE.BufferAttribute, uv = merged.attributes.uv as THREE.BufferAttribute;
         for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / CARPET_TILE, p.getZ(i) / CARPET_TILE);
         uv.needsUpdate = true;
       }
-      if (m.map && /^(Hall_Ceiling_Coffer|Ext_Zellige)/.test(m.name)) { m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping; m.map.anisotropy = 16; }                         // printed walls read as lit by their own spots
+      if (m.map && /^(Hall_Ceiling_Coffer|Ext_Zellige)/.test(m.name)) { m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping; m.map.anisotropy = maxAniso; }                         // printed walls read as lit by their own spots
       if (ext) {
-        dressExt(m, merged, tex);
+        dressExt(m, merged, texForExt, maxAniso, low);
         const glowing = isGlow(m);
         if (lm) {
           m.lightMap = entLm; m.lightMapIntensity = ENT_LM_SCALE * Math.PI;
@@ -168,9 +192,9 @@ export default function Model({ low }: { low: boolean }) {
         else if (FOLIAGE.test(m.name)) {
           // a crown lit from below lets the light through (every leaf shows a lit side); the low shrubs keep more shading
           const crown = m.name.startsWith('Ext_Tree');
-          patchReveal(m, kind, patchLit(crown ? 2.2 : 0.9, true), crown ? 'entleaf' : 'entshrub');
+          patchReveal(m, kind, patchLit(crown ? 2.2 : 0.9, true, low), (crown ? 'entleaf' : 'entshrub') + (low ? '-l' : ''));
         }
-        else if (!glowing) patchReveal(m, kind, patchLit(0.25, false), 'entlit');
+        else if (!glowing) patchReveal(m, kind, patchLit(0.25, false, low), 'entlit' + (low ? '-l' : ''));
         else patchReveal(m, kind);
       } else if (lm) {
         // the baked light replaces all diffuse lighting; the realtime lights keep only their glossy highlights
@@ -186,7 +210,17 @@ export default function Model({ low }: { low: boolean }) {
             .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse = vec3(0.0);');
           if (m.userData.carpet) antiTile(shader, 0.12, 0.6);
         }, m.userData.carpet ? 'lmc' : 'lm');
-      } else if (m.userData.carpet) patchReveal(m, kind, (shader) => antiTile(shader, 0.18, 0.35), 'carpet');
+      } else if (m.userData.carpet) {
+        const roadIn = kind === 'road' && !ext;
+        patchReveal(m, kind, (shader) => {
+          antiTile(shader, 0.18, 0.35);
+          if (roadIn) {
+            shader.fragmentShader = shader.fragmentShader
+              .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\niblIrradiance *= 0.10; radiance *= 0.20;')
+              .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= 1.05 + 0.42 * smoothstep(23.0, 28.0, vRW.z);');
+          }
+        }, roadIn ? 'carpet-road' : 'carpet');
+      }
       else patchReveal(m, kind);
       const mesh = new THREE.Mesh(merged, m);
       const glowing = isGlow(m);
@@ -194,30 +228,53 @@ export default function Model({ low }: { low: boolean }) {
       if (zone === 'ceil') ceil.push(mesh);
       if (zone === 'doorL') doors.push({ mesh, dir: 1 }); if (zone === 'doorR') doors.push({ mesh, dir: -1 });   // three x = Blender x; left leaf goes to -x
       if (ours && mesh.castShadow) oursCasters.push(mesh);   // shadows only once the pavilion exists
-      mesh.receiveShadow = !glowing && !ext;
-      if (m.map && m.map.anisotropy < 8) m.map.anisotropy = /^(Stand_|Hall_Finish)/.test(m.name) ? 8 : 4;
-      if (m.emissiveMap) m.emissiveMap.anisotropy = m.map ? m.map.anisotropy : 4;
+      mesh.receiveShadow = !glowing && !ext && !low && !mlap;
+      if (m.map && m.map.anisotropy < maxAniso) m.map.anisotropy = /^(Stand_|Hall_Finish)/.test(m.name) ? maxAniso : Math.min(4, maxAniso);
+      if (m.emissiveMap) m.emissiveMap.anisotropy = m.map ? m.map.anisotropy : Math.min(4, maxAniso);
       if (glowing && ours && !mini) glows.push({ mat: m, base: m.emissiveIntensity, delay: glows.length * 0.13 });
       root.add(mesh);
     }
+    // add visible keyboard keys & trackpad overlay onto all 9 boardroom laptops (single merged draw call)
+    if (lapRoots.length) {
+      const deckGeos = lapRoots.map((lr) => {
+        const g = new THREE.PlaneGeometry(0.282, 0.188);
+        g.rotateX(-Math.PI / 2);
+        g.translate(0, 0.0165, 0.008);
+        g.applyMatrix4(lr.matrixWorld);
+        return g;
+      });
+      const deckMerged = mergeGeometries(deckGeos, false);
+      deckGeos.forEach((g) => g.dispose());
+      if (deckMerged) {
+        const deckMat = new THREE.MeshStandardMaterial({
+          map: laptopDeckTexture(low), roughness: 0.72, metalness: 0.08, alphaTest: 0.5,
+          polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+        });
+        patchReveal(deckMat, 'ours');
+        const deckMesh = new THREE.Mesh(deckMerged, deckMat);
+        deckMesh.receiveShadow = false;
+        root.add(deckMesh);
+      }
+    }
     console.log('exora: draw groups', root.children.length);
     return { root, glows, oursCasters, ceil, doors };
-  }, [gltf, low]);
+  }, [gltf, low, maxAniso]);
 
   // the floor is lit by two lightmaps baked in Cycles (scripts/exora/bake_floor.py): act 1 without the pavilion, then with it.
   // They replace all diffuse light on the floor (no realtime shadows needed); the spots still leave glossy highlights.
   const { floorMesh, floorLm } = useMemo(() => {
     const load = (f: string) => {
-      const t = new THREE.TextureLoader().load(f); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+      const t = texLoader.load(f); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = low ? 2 : 8; return t;
     };
-    const lmA = load(`/lightmaps/floor_A.webp?v=${LM_V}`), lmB = load(`/lightmaps/floor_B.webp?v=${LM_V}`);
+    const dir = `/lightmaps/${low ? 'low/' : ''}`;
+    const lmA = load(`${dir}floor_A.webp?v=${LM_V}`), lmB = load(`${dir}floor_B.webp?v=${LM_V}`);
     const floorLm = { uLmB: { value: lmB }, uLmMix: { value: 0 } };
     // polished concrete (Poly Haven "smooth_concrete_floor", made grey, joint on the tile border): stains and scratches
     // in the colour, rougher scratches and joints in the roughness map, so the spots' reflections break up like on a real slab
     const [rx, ry] = [HALL_W / SLAB, HALL_D / SLAB];
-    const fix = (t: THREE.Texture) => { t.repeat.set(rx, ry); t.anisotropy = 16; return t; };
+    const fix = (t: THREE.Texture) => { t.repeat.set(rx, ry); t.anisotropy = maxAniso; return t; };
     const mat = new THREE.MeshStandardMaterial({
-      map: fix(tex('concrete_diff', true)), normalMap: fix(tex('concrete_nor', false)), roughnessMap: fix(tex('concrete_rough', false)),
+      map: fix(tex('concrete_diff', true, low)), normalMap: fix(tex('concrete_nor', false, low)), roughnessMap: fix(tex('concrete_rough', false, low)),
       roughness: 1, metalness: 0, lightMap: lmA, lightMapIntensity: LM_SCALE * Math.PI,
     });
     mat.normalScale.set(0.6, 0.6);
@@ -244,31 +301,33 @@ export default function Model({ low }: { low: boolean }) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, HALL_D), mat);
     m.rotation.x = -Math.PI / 2; m.position.y = 0.002; m.receiveShadow = false;
     return { floorMesh: m, floorLm };
-  }, []);
+  }, [low, maxAniso]);
 
   // act 1: our plot is empty, taped off and marked "réservé"
   const reserved = useMemo(() => {
-    const mat = new THREE.MeshBasicMaterial({ map: reservedTexture(), transparent: true, depthWrite: false, opacity: 1 });
+    const mat = new THREE.MeshBasicMaterial({ map: reservedTexture(low), transparent: true, depthWrite: false, opacity: 1 });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(PLOT.w, PLOT.d), mat);
     m.rotation.x = -Math.PI / 2; m.position.set(PLOT.cx, 0.012, -PLOT.cy); m.renderOrder = 2;
     return m;
-  }, []);
+  }, [low]);
 
   // night sky seen from the forecourt (and through the door): a dome with a faint warm horizon and a few stars
   const sky = useMemo(() => {
-    const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+    const w = low ? 512 : 1024, h = low ? 256 : 512;
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
     const g = c.getContext('2d')!;
-    const grd = g.createLinearGradient(0, 0, 0, 512);
+    const grd = g.createLinearGradient(0, 0, 0, h);
     grd.addColorStop(0, '#03050b'); grd.addColorStop(0.3, '#070d1c'); grd.addColorStop(0.46, '#131a30'); grd.addColorStop(0.5, '#241f2b');
     grd.addColorStop(0.515, '#0b0a0b'); grd.addColorStop(1, '#0b0a0b');
-    g.fillStyle = grd; g.fillRect(0, 0, 1024, 512);
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.Mesh(new THREE.SphereGeometry(230, 48, 24), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, depthWrite: false }));
+    const m = new THREE.Mesh(new THREE.SphereGeometry(230, low ? 24 : 48, low ? 12 : 24), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, depthWrite: false }));
     m.renderOrder = -10; m.frustumCulled = false;
     // stars: points on the upper dome (a texture would be far too coarse at this size)
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const pts: number[] = [];
-    for (let i = 0; i < 700; i++) {
+    const nStars = low ? 300 : 700;
+    for (let i = 0; i < nStars; i++) {
       const az = rnd() * Math.PI * 2, el = 0.1 + rnd() * 1.35, r = 225;
       pts.push(r * Math.cos(el) * Math.cos(az), r * Math.sin(el), r * Math.cos(el) * Math.sin(az));
     }
@@ -277,7 +336,7 @@ export default function Model({ low }: { low: boolean }) {
     stars.frustumCulled = false; stars.renderOrder = -9;
     m.add(stars);
     return m;
-  }, []);
+  }, [low]);
 
   const shown = useRef(false);
   useFrame(() => {
@@ -317,28 +376,81 @@ export default function Model({ low }: { low: boolean }) {
 const PLOT = { w: 13.5, d: 15.6, cx: 0, cy: 3.3 };
 
 /** floor marking of the empty plot: tape outline, corner brackets and a stencilled label (top of the canvas = back of the hall) */
-function reservedTexture() {
-  const S = 96;                                       // pixels per metre
-  const c = document.createElement('canvas'); c.width = PLOT.w * S; c.height = Math.round(PLOT.d * S);
+function reservedTexture(low = false) {
+  const S = low ? 48 : 96;                                       // pixels per metre
+  const c = document.createElement('canvas'); c.width = Math.round(PLOT.w * S); c.height = Math.round(PLOT.d * S);
   const g = c.getContext('2d')!; const W = c.width, H = c.height;
+  const sc = S / 96;
   const grd = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, H * 0.62);
   grd.addColorStop(0, 'rgba(255,236,205,0.10)'); grd.addColorStop(1, 'rgba(255,236,205,0)');
   g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  g.save(); g.scale(sc, sc);
+  const BW = W / sc, BH = H / sc;
   g.strokeStyle = 'rgba(236,228,214,0.62)'; g.lineWidth = 7; g.setLineDash([58, 40]);
-  g.strokeRect(22, 22, W - 44, H - 44);
+  g.strokeRect(22, 22, BW - 44, BH - 44);
   g.setLineDash([]); g.lineWidth = 12; g.strokeStyle = 'rgba(214,180,96,0.9)';
   const L = 150;
-  for (const [x, y, dx, dy] of [[22, 22, 1, 1], [W - 22, 22, -1, 1], [22, H - 22, 1, -1], [W - 22, H - 22, -1, -1]] as const) {
+  for (const [x, y, dx, dy] of [[22, 22, 1, 1], [BW - 22, 22, -1, 1], [22, BH - 22, 1, -1], [BW - 22, BH - 22, -1, -1]] as const) {
     g.beginPath(); g.moveTo(x + dx * L, y); g.lineTo(x, y); g.lineTo(x, y + dy * L); g.stroke();
   }
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = 'rgba(236,228,214,0.6)'; g.font = '500 62px ui-monospace, monospace';
-  g.fillText('E M P L A C E M E N T', W / 2, H * 0.6 - 150);
+  g.fillText('E M P L A C E M E N T', BW / 2, BH * 0.6 - 150);
   g.fillStyle = 'rgba(214,180,96,0.92)'; g.font = '300 250px Georgia, serif';
-  g.fillText('Réservé', W / 2, H * 0.6);
+  g.fillText('Réservé', BW / 2, BH * 0.6);
   g.fillStyle = 'rgba(236,228,214,0.5)'; g.font = '500 46px ui-monospace, monospace';
-  g.fillText('A · 01   —   13,5 × 15,6 M', W / 2, H * 0.6 + 170);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  g.fillText('A · 01   —   13,5 × 15,6 M', BW / 2, BH * 0.6 + 170);
+  g.restore();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = low ? 2 : 8;
+  return t;
+}
+
+/** Crisp keyboard keys + recessed trackpad texture for the boardroom laptops */
+function laptopDeckTexture(low = false) {
+  const W = low ? 384 : 512, H = low ? 256 : 340;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d')!;
+  const sx = W / 512, sy = H / 340;
+  g.clearRect(0, 0, W, H);
+  g.save(); g.scale(sx, sy);
+  // recessed dark keyboard tray
+  const kx = 18, ky = 10, kw = 476, kh = 192;
+  g.fillStyle = '#33363f';
+  g.beginPath(); g.roundRect(kx, ky, kw, kh, 8); g.fill();
+  g.strokeStyle = '#1b1d22'; g.lineWidth = 2; g.stroke();
+
+  const rows: number[][] = [
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.3],
+    [1.1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.9],
+    [1.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.5],
+    [1.8, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.2],
+    [2.2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.8],
+    [1.2, 1.2, 1.2, 1.4, 5.2, 1.3, 1.2, 1, 1, 1],
+  ];
+  const pad = 10, gap = 4.5, ry0 = ky + pad;
+  const rowH = (kh - pad * 2 - gap * (rows.length - 1)) / rows.length;
+  rows.forEach((weights, r) => {
+    const y = ry0 + r * (rowH + gap);
+    const tot = weights.reduce((a, b) => a + b, 0);
+    const unit = (kw - pad * 2 - gap * (weights.length - 1)) / tot;
+    let x = kx + pad;
+    weights.forEach((w) => {
+      const bw = w * unit;
+      g.fillStyle = '#15171c';
+      g.beginPath(); g.roundRect(x, y, bw, rowH, 3); g.fill();
+      g.fillStyle = '#252830';
+      g.beginPath(); g.roundRect(x + 1, y + 1, Math.max(2, bw - 2), Math.max(2, rowH - 3), 2); g.fill();
+      x += bw + gap;
+    });
+  });
+
+  // recessed trackpad below keyboard
+  const tw = 176, th = 104, tx = (512 - tw) / 2, ty = 220;
+  g.fillStyle = '#535761';
+  g.beginPath(); g.roundRect(tx, ty, tw, th, 8); g.fill();
+  g.strokeStyle = '#23262e'; g.lineWidth = 2.5; g.stroke();
+  g.restore();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = low ? 2 : 8;
   return t;
 }
 

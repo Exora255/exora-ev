@@ -9,20 +9,33 @@ import { applyDive } from '@/lib/dive';
 import { story, REVEAL_MAX } from '@/lib/story';
 import { state } from '@/lib/store';
 
-/** what the screen shows from afar, before the real page (DOM) is laid over it */
+/** what the screen shows from afar, before the real page (DOM) is laid over it: the same picture and words as the hero */
 function screenTexture() {
   const c = document.createElement('canvas'); c.width = 1288; c.height = 800;
   const g = c.getContext('2d')!;
-  const grd = g.createRadialGradient(640, 860, 60, 640, 520, 1000);
-  grd.addColorStop(0, '#1c2f57'); grd.addColorStop(0.55, '#0e1830'); grd.addColorStop(1, '#070b16');
-  g.fillStyle = grd; g.fillRect(0, 0, 1288, 800);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const css = getComputedStyle(document.documentElement);
   const serif = css.getPropertyValue('--f-serif') || 'Georgia, serif';
-  g.fillStyle = '#f5eee5'; g.textAlign = 'center';
-  g.font = `400 150px ${serif}`; g.fillText('DES STANDS', 644, 400);
-  g.fillStyle = '#e3c48f'; g.font = `italic 400 150px ${serif}`; g.fillText('dont on se souvient.', 644, 530);
-  g.fillStyle = 'rgba(245,238,229,.8)'; g.font = `400 44px ${serif}`; g.textAlign = 'left'; g.fillText('Exora', 60, 80);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const draw = (img?: HTMLImageElement) => {
+    g.fillStyle = '#0b0a0b'; g.fillRect(0, 0, 1288, 800);
+    if (img) {   // object-fit: cover, as in the page
+      const k = Math.max(1288 / img.width, 800 / img.height), w = img.width * k, h = img.height * k;
+      g.drawImage(img, (1288 - w) / 2 + 1288 * 0.14, (800 - h) / 2, w, h);   // slid right as in the page (--hx)
+      const fade = g.createLinearGradient(1288 * 0.14, 0, 1288 * 0.48, 0);
+      fade.addColorStop(0, '#0b0a0b'); fade.addColorStop(1, 'rgba(11,10,11,0)');
+      g.fillStyle = fade; g.fillRect(0, 0, 1288 * 0.48, 800);
+    }
+    const sh = g.createLinearGradient(0, 0, 1288, 0);
+    sh.addColorStop(0, 'rgba(8,8,10,.86)'); sh.addColorStop(0.3, 'rgba(8,8,10,.62)'); sh.addColorStop(0.62, 'rgba(8,8,10,0)');
+    g.fillStyle = sh; g.fillRect(0, 0, 1288, 800);
+    g.textAlign = 'left';
+    g.fillStyle = 'rgba(245,238,229,.85)'; g.font = `400 40px ${serif}`; g.fillText('Exora', 56, 76);
+    g.fillStyle = '#f5eee5'; g.font = `400 92px ${serif}`; g.fillText('DES STANDS', 56, 560);
+    g.fillStyle = '#e3c48f'; g.font = `italic 400 92px ${serif}`; g.fillText('dont on se souvient.', 56, 650);
+    t.needsUpdate = true;
+  };
+  draw();
+  const img = new Image(); img.onload = () => draw(img); img.src = '/site/hero.jpg?v=2';
   return t;
 }
 

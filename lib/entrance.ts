@@ -11,6 +11,8 @@ import ENT from './entrance-lights.json';
 export const DOOR_TRAVEL: number = ENT.doorTravel;   // metres each sliding leaf travels
 const LIGHTS = ENT.lights as number[][];             // [x, y, z (Blender), r, g, b, intensity]
 const N = LIGHTS.length;
+const LOW_STEP = 2;                                  // low mode evaluates half the entrance lights for fast foliage shaders
+const N_LOW = Math.ceil(N / LOW_STEP);
 
 export const entUniforms = {
   uEntPos: { value: LIGHTS.map((l) => new THREE.Vector3(l[0], l[2], -l[1])) },
@@ -19,16 +21,20 @@ export const entUniforms = {
   uEntExp: { value: 1 },                                        // exposure of the baked light
 };
 
-const GLSL = /* glsl */ `
+const makeEntGlsl = (step: number, count: number) => /* glsl */ `
   uniform vec3 uEntPos[${N}]; uniform vec3 uEntCol[${N}]; uniform vec3 uEntAmb; uniform float uEntExp;
   vec3 entLight(vec3 p, vec3 n, float wrap) {
     vec3 s = uEntAmb * (0.65 + 0.35 * n.y);
-    for (int i = 0; i < ${N}; i++) {
-      vec3 d = uEntPos[i] - p; float r2 = dot(d, d);
-      s += uEntCol[i] * max((dot(n, d) * inversesqrt(r2) + wrap) / (1.0 + wrap), 0.0) / (r2 + 0.6);
+    for (int i = 0; i < ${count}; i++) {
+      int k = i * ${step};
+      vec3 d = uEntPos[k] - p; float r2 = dot(d, d);
+      s += uEntCol[k] * ${step.toFixed(1)} * max((dot(n, d) * inversesqrt(r2) + wrap) / (1.0 + wrap), 0.0) / (r2 + 0.6);
     }
     return s;
   }`;
+
+const GLSL_HIGH = makeEntGlsl(1, N);
+const GLSL_LOW = makeEntGlsl(LOW_STEP, N_LOW);
 
 type Shader = THREE.WebGLProgramParametersWithUniforms;
 
@@ -36,7 +42,7 @@ type Shader = THREE.WebGLProgramParametersWithUniforms;
 export function patchBaked(shader: Shader) {
   Object.assign(shader.uniforms, entUniforms);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\n' + GLSL)
+    .replace('#include <common>', '#include <common>\n' + GLSL_HIGH)
     .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
       #ifdef USE_LIGHTMAP
         irradiance = texture2D(lightMap, vLightMapUv).rgb * lightMapIntensity * uEntExp;
@@ -50,24 +56,28 @@ export function patchBaked(shader: Shader) {
 }
 
 /** plants and unbaked parts: the entrance's own lamps as point lights; wrap > 0 lets light round the foliage */
-export const patchLit = (wrap: number, foliage: boolean) => (shader: Shader) => {
+export const patchLit = (wrap: number, foliage: boolean, low = false) => (shader: Shader) => {
   Object.assign(shader.uniforms, entUniforms);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\n' + GLSL)
+    .replace('#include <common>', '#include <common>\n' + (low ? GLSL_LOW : GLSL_HIGH))
     // scene.environment ignores material.envMapIntensity: the bright room is cut here (metal keeps a little so it still reads as metal)
     .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance = vec3(0.0); iblIrradiance = vec3(0.0); radiance *= step(0.2, material.metalness) * 1.2;')
     .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       reflectedLight.directDiffuse = vec3(0.0); reflectedLight.directSpecular = vec3(0.0);
       reflectedLight.indirectDiffuse = entLight(vRW, inverseTransformDirection(normal, viewMatrix), ${wrap.toFixed(2)}) * material.diffuseColor * uEntExp;`);
   // leaves are cards with normals leaning out of the crown: both faces take the same light
-  if (foliage) shader.fragmentShader = shader.fragmentShader
-    .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;', 'float faceDirection = 1.0;'))
-    // far away the small mip levels average the leaves' alpha below the cut and the crown thins out: raise it with the mip level
-    .replace('#include <map_fragment>', `#include <map_fragment>
-      #ifdef USE_MAP
-      { vec2 tsz = vec2(textureSize(map, 0)); vec2 ddx = dFdx(vMapUv) * tsz, ddy = dFdy(vMapUv) * tsz;
-        diffuseColor.a *= 1.0 + 0.45 * max(0.0, 0.5 * log2(max(dot(ddx, ddx), dot(ddy, ddy)))); }
-      #endif`);
+  if (foliage) {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;', 'float faceDirection = 1.0;'));
+    if (!low) {
+      // far away the small mip levels average the leaves' alpha below the cut and the crown thins out: raise it with the mip level
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        #ifdef USE_MAP
+        { vec2 tsz = vec2(textureSize(map, 0)); vec2 ddx = dFdx(vMapUv) * tsz, ddy = dFdy(vMapUv) * tsz;
+          diffuseColor.a *= 1.0 + 0.45 * max(0.0, 0.5 * log2(max(dot(ddx, ddx), dot(ddy, ddy)))); }
+        #endif`);
+    }
+  }
 };
 
 /** glass: what it reflects stays visible however clear it is */
@@ -98,11 +108,11 @@ export const FOLIAGE = /^Ext_(Tree_Leaves|Shrub|Flower)/;
 export const isGlass = (name: string) => name.startsWith('Glass_Clear');
 
 /** real stone on the entrance's flat-coloured materials (textures: scripts/exora/prep_textures.py) */
-export function dressExt(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, tex: (f: string, srgb: boolean) => THREE.Texture) {
+export function dressExt(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, tex: (f: string, srgb: boolean) => THREE.Texture, maxAniso = 8, low = false) {
   const stone = (f: string, tile: number, rough: number, nrm: number, roughMap = false) => {
     m.map = tex(f + '_diff', true); m.normalMap = tex(f + '_nor', false); m.normalScale.set(nrm, nrm);
     if (roughMap) { m.roughnessMap = tex(f + '_rough', false); m.roughness = 1; } else m.roughness = rough;
-    for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = 16;
+    for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = maxAniso;
     m.color.setScalar(1); m.metalness = 0;
     boxUV(geo, tile);
   };
@@ -112,7 +122,7 @@ export function dressExt(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometr
   else if (n.startsWith('Ext_Paving')) stone('paving', 2.0, 0.6, 0.9, true);        // forecourt setts
   else if (FOLIAGE.test(n)) {
     // alpha-tested cards; with MSAA the cut-out edge is smoothed (alpha to coverage)
-    m.transparent = false; m.alphaTest = 0.3; m.alphaToCoverage = true; m.depthWrite = true; m.side = THREE.DoubleSide;
+    m.transparent = false; m.alphaTest = low ? 0.35 : 0.3; m.alphaToCoverage = !low; m.depthWrite = true; m.side = THREE.DoubleSide;
     m.roughness = 0.7; m.metalness = 0; m.normalMap = null;
     // the scans are darker and yellower than the living plant under a warm lamp
     if (n.startsWith('Ext_Tree_Leaves')) m.color.setRGB(1.1, 1.75, 2.2);

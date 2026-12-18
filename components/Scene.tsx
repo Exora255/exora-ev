@@ -11,13 +11,15 @@ import Laptop from './Laptop';
 import gsap from 'gsap';
 import { B } from '@/lib/shots';
 import { story, FREE } from '@/lib/story';
-import { state } from '@/lib/store';
+import { setState, state } from '@/lib/store';
 
 function Environment() {
   const { gl, scene } = useThree();
   useEffect(() => {
     const pm = new THREE.PMREMGenerator(gl);
-    const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    const room = new RoomEnvironment();
+    const env = pm.fromScene(room, 0.04).texture;
+    room.dispose();
     scene.environment = env;
     return () => { env.dispose(); pm.dispose(); };
   }, [gl, scene]);
@@ -46,24 +48,32 @@ function Lights({ low }: { low: boolean }) {
     const out: L[] = [];
     const add = (l: THREE.Light, extra?: THREE.Object3D) => { out.push({ light: l, base: l.intensity }); return extra; };
     const g = new THREE.Group();
-    const hemi = new THREE.HemisphereLight(0xfff0e0, 0x161214, 0.45); add(hemi); g.add(hemi);
+    const hemi = new THREE.HemisphereLight(0xfff0e0, 0x161214, low ? 0.55 : 0.45); add(hemi); g.add(hemi);
     const key = new THREE.DirectionalLight(0xffd2a1, 1.6);
     key.position.copy(B(-16, -28, 44)); key.target.position.copy(B(0, 0, 0));
-    key.castShadow = !low; key.shadow.mapSize.set(4096, 4096);
+    key.castShadow = !low; key.shadow.mapSize.set(2048, 2048);
     Object.assign(key.shadow.camera, { left: -36, right: 36, top: 36, bottom: -36, near: 1, far: 120 });
     key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
     add(key); g.add(key, key.target);
-    const fill = new THREE.DirectionalLight(0xd9e2ff, 0.35); fill.position.copy(B(15, 10, 18)); add(fill); g.add(fill);
+    if (!low) {
+      const fill = new THREE.DirectionalLight(0xd9e2ff, 0.35); fill.position.copy(B(15, 10, 18)); add(fill); g.add(fill);
+    }
     // warm pavilion lights: only these follow the story (the hall is lit from the start)
     const warm: L[] = [];
-    [[-3.5, 1.6], [2.4, 1.8], [-0.7, -2.9], [4.1, -2.9], [-3.3, 7.4], [3.1, 7.4]].forEach(([x, y]) => {
-      const p = new THREE.PointLight(0xffb36b, 9, 7, 2); p.position.copy(B(x, y, y > 5 ? 2.5 : 3.2)); warm.push({ light: p, base: p.intensity }); g.add(p);
+    [
+      [-3.5, 1.6, 9], [2.4, 1.8, 9], [-0.7, -2.9, 9], [4.1, -2.9, 9],
+      [-3.3, 7.4, 2.8],   // softer over the boardroom table so laptops don't blow out
+      [3.1, 7.4, 9],
+    ].forEach(([x, y, base]) => {
+      const p = new THREE.PointLight(0xffb36b, base, 7, 2); p.position.copy(B(x, y, y > 5 ? 2.5 : 3.2)); warm.push({ light: p, base: p.intensity }); g.add(p);
     });
-    // cool white pools on the custom stands nearest to the tour (the other stands live on the key light)
-    [[-19.5, -14.2], [-12.5, -14.5], [-19, -1.5], [-12, 1.5], [15.5, -14], [19.5, -1.5], [17, 10]].forEach(([x, y]) => {
-      const s = new THREE.SpotLight(0xf4f6ff, 110, 17, 0.62, 0.6, 2);
-      s.position.copy(B(x, y, 9.5)); s.target.position.copy(B(x, y, 0)); add(s); g.add(s, s.target);
-    });
+    // cool white pools on the custom stands nearest to the tour (skipped in low mode to keep shader light count minimal)
+    if (!low) {
+      [[-19.5, -14.2], [-12.5, -14.5], [-19, -1.5], [-12, 1.5], [15.5, -14], [19.5, -1.5], [17, 10]].forEach(([x, y]) => {
+        const s = new THREE.SpotLight(0xf4f6ff, 110, 17, 0.62, 0.6, 2);
+        s.position.copy(B(x, y, 9.5)); s.target.position.copy(B(x, y, 0)); add(s); g.add(s, s.target);
+      });
+    }
     return { g, out, warm };
   }, [low]);
 
@@ -95,17 +105,35 @@ function Pause() {
 export default function Scene({ low }: { low: boolean }) {
   const guard = useMemo(makeGuard, []);
   const q = new URLSearchParams(location.search);
-  const ms = q.get('ms') !== null ? Number(q.get('ms')) : 4;
+  const ms = q.get('ms') !== null ? Number(q.get('ms')) : (low ? 0 : 4);
   const bloom = q.get('bloom') !== '0';
   const sh = q.get('sh') !== '0' && !low;
   return (
     <Canvas
       className="webgl"
-      dpr={low ? 1 : [1, 1.5]}
+      dpr={low ? [1, 1.35] : [1, 1.75]}
       shadows={sh}
-      flat
-      gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
+      flat={!low}
+      gl={{
+        antialias: low,
+        powerPreference: low ? 'default' : 'high-performance',
+        stencil: false,
+        ...(low ? { toneMapping: THREE.AgXToneMapping, toneMappingExposure: 1 } : {}),
+      }}
       camera={{ fov: 30, near: 0.1, far: 300 }}
+      onCreated={({ gl }) => {
+        const el = gl.domElement;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const onLost = (e: Event) => {
+          e.preventDefault();
+          timer = setTimeout(() => setState({ webglFailed: true }), 1200);
+        };
+        const onRestored = () => {
+          if (timer) { clearTimeout(timer); timer = null; }
+        };
+        el.addEventListener('webglcontextlost', onLost, false);
+        el.addEventListener('webglcontextrestored', onRestored, false);
+      }}
     >
       <color attach="background" args={['#0b0a0b']} />
       <fog attach="fog" args={['#0b0a0b', 80, 190]} />
@@ -117,8 +145,8 @@ export default function Scene({ low }: { low: boolean }) {
       <CameraRig />
       <Laptop />
       <Pause />
-      {low || !bloom ? (
-        <EffectComposer multisampling={low ? 0 : ms}>
+      {low ? null : !bloom ? (
+        <EffectComposer multisampling={ms}>
           <ToneMapping mode={ToneMappingMode.AGX} />
         </EffectComposer>
       ) : (

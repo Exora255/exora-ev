@@ -11,6 +11,7 @@ export const state = {
   free: false,          // free exploration (OrbitControls)
   sound: false,
   low: false,           // light quality mode
+  webglFailed: false,   // WebGL unavailable or lost context: fall back cleanly to 2D site
 };
 
 type Key = keyof typeof state;

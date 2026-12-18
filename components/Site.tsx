@@ -4,7 +4,7 @@ import gsap from 'gsap';
 import { holdWindow, ramp, TOTAL } from '@/lib/shots';
 import { bindDive, applyDive, diveMarks } from '@/lib/dive';
 import { lenisRef, tourEnd } from '@/lib/lenis';
-import { setState, state } from '@/lib/store';
+import { setState, state, useStore } from '@/lib/store';
 import Squeeze from './Squeeze';
 import Projects from './site/Projects';
 
@@ -47,6 +47,8 @@ export default function Site() {
   const hint = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   const glow = useRef<HTMLDivElement>(null);
+  const ready = useStore('ready');
+  const webglFailed = useStore('webglFailed');
 
   useEffect(() => {
     const el = inner.current!, sp = space.current!;
@@ -140,6 +142,8 @@ export default function Site() {
         <div className="site-layer" ref={layer}>
           <div className="site-inner" ref={inner}>
             <section className="s-hero rv">
+              {/* our pavilion, rendered in Cycles from the same scene as the tour (scripts/exora/render_hero2d.py) */}
+              <div className="hero-media" aria-hidden>{ready && <img src="/site/hero.jpg?v=2" alt="" />}</div>
               <div className="frame">
                 <nav className="s-nav">
                   <span className="brand">Exora</span>
@@ -147,15 +151,15 @@ export default function Site() {
                   <button className="btn btn-pill" onClick={() => go('.s-contact')}>Parlons-en <span>↳</span></button>
                 </nav>
                 <div className="s-hero-body">
-                  <p className="pill mono">STANDS &amp; PAVILLONS D’EXPOSITION</p>
+                  <p className="kicker mono">Stands &amp; pavillons d’exposition</p>
                   <Squeeze as="h1" html="Des stands<br/><em>dont on se souvient.</em>" />
-                  <p className="lead">Nous dessinons, fabriquons et montons des stands sur mesure pour les marques qui exposent. Un seul interlocuteur, de la première esquisse au dernier projecteur réglé.</p>
+                  <p className="lead">Conçus, fabriqués et montés par une seule équipe, de la première esquisse au dernier projecteur réglé.</p>
                   <div className="cta">
                     <button className="btn btn-gold" onClick={() => go('.s-contact')}>Parlons de votre salon</button>
-                    <button className="btn btn-ghost" onClick={replay}>Revoir la visite 3D</button>
+                    {!webglFailed && <button className="btn btn-ghost" onClick={replay}>Revoir la visite 3D</button>}
                   </div>
                 </div>
-                <div className="s-hero-foot mono"><span>EXORA EVENTS</span><span>DÉFILER ↓</span></div>
+                <div className="s-hero-foot mono"><span>Pavillon Exora · rendu 3D</span><span>Défiler ↓</span></div>
               </div>
             </section>
 
@@ -219,7 +223,7 @@ export default function Site() {
               </div>
               <footer className="s-foot mono">
                 <span>© {new Date().getFullYear()} EXORA EVENTS</span>
-                <button className="link" onClick={() => lenisRef.current?.scrollTo(0, { duration: 4 })}>REVENIR À LA PORTE ↑</button>
+                {!webglFailed && <button className="link" onClick={() => lenisRef.current?.scrollTo(0, { duration: 4 })}>REVENIR À LA PORTE ↑</button>}
               </footer>
             </section>
           </div>

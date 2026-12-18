@@ -24,11 +24,11 @@ export default function Intro() {
     const t = setTimeout(() => {
       const el = root.current; if (!el) return;
       gsap.timeline()
-        .to(el.querySelectorAll('.intro-inner > *'), { y: -30, opacity: 0, stagger: 0.06, duration: 0.6, ease: 'power3.in' })
+        .to(el.querySelectorAll('.intro-inner > *'), { y: -24, opacity: 0, stagger: 0.04, duration: 0.45, ease: 'power3.in' })
         .add(() => setState({ ready: true }), '-=0.1')
-        .to(el, { opacity: 0, duration: 1.4, ease: 'power2.inOut' }, '-=0.2')
+        .to(el, { opacity: 0, duration: 0.9, ease: 'power2.inOut' }, '-=0.15')
         .set(el, { display: 'none' });
-    }, 800);
+    }, 200);
     return () => clearTimeout(t);
   }, [progress, active]);
 

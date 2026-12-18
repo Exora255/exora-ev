@@ -1,5 +1,6 @@
 'use client';
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { useStore } from '@/lib/store';
 
 /** An image drawn in a canvas so it can arrive as a mosaic: big pixels that refine to the picture, with a few
  *  horizontal slices sliding sideways (the "glitch"). It plays once when it enters the window, and briefly again on hover.
@@ -10,6 +11,7 @@ export type PixelHandle = { burst: (strength?: number) => void };
 type Props = { src: string; alt: string; className?: string; auto?: boolean };
 
 const PixelImage = forwardRef<PixelHandle, Props>(function PixelImage({ src, alt, className = '', auto = true }, ref) {
+  const ready = useStore('ready');
   const box = useRef<HTMLDivElement>(null);
   const cvs = useRef<HTMLCanvasElement>(null);
   const img = useRef<HTMLImageElement>(null);
@@ -81,13 +83,13 @@ const PixelImage = forwardRef<PixelHandle, Props>(function PixelImage({ src, alt
       io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { play(64, 1.25); io?.disconnect(); } }, { threshold: 0.2 });
       io.observe(b);
     };
-    if (im.complete && im.naturalWidth) start(); else im.addEventListener('load', start, { once: true });
+    if (ready && im.complete && im.naturalWidth) start(); else im.addEventListener('load', start, { once: true });
     return () => { ro.disconnect(); io?.disconnect(); cancelAnimationFrame(anim.current.raf); anim.current.active = false; };
-  }, [src, auto]);
+  }, [src, auto, ready]);
 
   return (
     <div className={`pix ${className}`} ref={box}>
-      <img ref={img} src={src} alt={alt} decoding="async" />
+      <img ref={img} src={ready ? src : undefined} loading="lazy" alt={alt} decoding="async" />
       <canvas ref={cvs} aria-hidden />
     </div>
   );
