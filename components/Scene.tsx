@@ -60,12 +60,15 @@ function Lights({ low }: { low: boolean }) {
     }
     // warm pavilion lights: only these follow the story (the hall is lit from the start)
     const warm: L[] = [];
-    [
-      [-3.5, 1.6, 9], [2.4, 1.8, 9], [-0.7, -2.9, 9], [4.1, -2.9, 9],
-      [-3.3, 7.4, 2.8],   // softer over the boardroom table so laptops don't blow out
-      [3.1, 7.4, 9],
-    ].forEach(([x, y, base]) => {
-      const p = new THREE.PointLight(0xffb36b, base, 7, 2); p.position.copy(B(x, y, y > 5 ? 2.5 : 3.2)); warm.push({ light: p, base: p.intensity }); g.add(p);
+    const warmList = low
+      ? [[-0.5, 1.5, 13, 11], [-0.2, 7.4, 9, 10]]
+      : [
+          [-3.5, 1.6, 9, 7], [2.4, 1.8, 9, 7], [-0.7, -2.9, 9, 7], [4.1, -2.9, 9, 7],
+          [-3.3, 7.4, 2.8, 7],   // softer over the boardroom table so laptops don't blow out
+          [3.1, 7.4, 9, 7],
+        ];
+    warmList.forEach(([x, y, base, dist]) => {
+      const p = new THREE.PointLight(0xffb36b, base, dist, 2); p.position.copy(B(x, y, y > 5 ? 2.5 : 3.2)); warm.push({ light: p, base: p.intensity }); g.add(p);
     });
     // cool white pools on the custom stands nearest to the tour (skipped in low mode to keep shader light count minimal)
     if (!low) {
@@ -122,6 +125,7 @@ export default function Scene({ low }: { low: boolean }) {
       }}
       camera={{ fov: 30, near: 0.1, far: 300 }}
       onCreated={({ gl }) => {
+        gl.debug.checkShaderErrors = false;
         const el = gl.domElement;
         let timer: ReturnType<typeof setTimeout> | null = null;
         const onLost = (e: Event) => {

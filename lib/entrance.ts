@@ -110,8 +110,13 @@ export const isGlass = (name: string) => name.startsWith('Glass_Clear');
 /** real stone on the entrance's flat-coloured materials (textures: scripts/exora/prep_textures.py) */
 export function dressExt(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, tex: (f: string, srgb: boolean) => THREE.Texture, maxAniso = 8, low = false) {
   const stone = (f: string, tile: number, rough: number, nrm: number, roughMap = false) => {
-    m.map = tex(f + '_diff', true); m.normalMap = tex(f + '_nor', false); m.normalScale.set(nrm, nrm);
-    if (roughMap) { m.roughnessMap = tex(f + '_rough', false); m.roughness = 1; } else m.roughness = rough;
+    m.map = tex(f + '_diff', true);
+    if (!low) {
+      m.normalMap = tex(f + '_nor', false); m.normalScale.set(nrm, nrm);
+      if (roughMap) { m.roughnessMap = tex(f + '_rough', false); m.roughness = 1; } else m.roughness = rough;
+    } else {
+      m.normalMap = null; m.roughnessMap = null; m.roughness = rough;
+    }
     for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = maxAniso;
     m.color.setScalar(1); m.metalness = 0;
     boxUV(geo, tile);

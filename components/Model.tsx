@@ -24,14 +24,16 @@ const SLAB = 6;            // metres: one concrete texture tile = one slab betwe
 const CARPET_TILE = 0.75;  // metres covered by one carpet texture tile
 const FABRIC = /^(Carpet_Burgundy|Rug_)/;   // the red carpet and the lounge rugs
 const texLoader = new THREE.TextureLoader();
+const bgTexLoader = new THREE.TextureLoader(new THREE.LoadingManager());
 const tex = (f: string, srgb: boolean, low = false, rep = 1) => {
   const t = texLoader.load(`/textures/${low ? 'low/' : ''}${f}.jpg?v=${TEX_V}`);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = low ? 4 : 8;
   return t;
 };
-const lmTex = (name: string, low = false) => {
-  const t = texLoader.load(`/lightmaps/${low ? 'low/' : ''}${name}.webp?v=${LM_V}`);
+const lmTex = (name: string, low = false, bg = false) => {
+  const loader = bg ? bgTexLoader : texLoader;
+  const t = loader.load(`/lightmaps/${low ? 'low/' : ''}${name}.webp?v=${LM_V}`);
   t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.channel = 1; t.anisotropy = low ? 4 : 8;
   return t;
 };
@@ -95,10 +97,10 @@ function fabric(src: THREE.MeshStandardMaterial, low: boolean) {
   const red = src.name.startsWith('Carpet_Burgundy');
   const color = red ? new THREE.Color().setRGB(0.24, 0.014, 0.02) : src.color.clone().multiplyScalar(2);   // linear; the pile map averages 0.5
   const m = new THREE.MeshPhysicalMaterial({
-    name: src.name, color, map: tex('pile_diff', true, low), normalMap: tex('pile_nor', false, low), roughness: 1, metalness: 0,
+    name: src.name, color, map: tex('pile_diff', true, low), ...(low ? {} : { normalMap: tex('pile_nor', false, low) }), roughness: 1, metalness: 0,
     sheen: low ? 0 : 1, sheenRoughness: 0.5, sheenColor: red ? new THREE.Color().setRGB(0.32, 0.02, 0.03) : color.clone().multiplyScalar(0.8),   // a sheen of the pile's own colour: whitish turns red carpet pink
   });
-  m.normalScale.set(0.9, 0.9);
+  if (!low) m.normalScale.set(0.9, 0.9);
   m.userData.carpet = true;
   fabrics.set(cacheKey, m);
   return m;
@@ -112,9 +114,9 @@ export default function Model({ low }: { low: boolean }) {
   const maxAniso = low ? 4 : 8;
 
   const camera = useThree((s) => s.camera);
-  const { root, glows, oursCasters, ceil, doors } = useMemo(() => {
-    const pavLm = lmTex('pavilion', low);
-    const entLm = lmTex('entrance', low);
+  const { root, glows, oursCasters, oursMeshes, ceil, doors } = useMemo(() => {
+    const pavLm = lmTex('pavilion', low, true);
+    const entLm = lmTex('entrance', low, false);
     const texForExt = (f: string, srgb: boolean, rep = 1) => tex(f, srgb, low, rep);
     const scene = gltf.scene;
     scene.updateMatrixWorld(true);
@@ -134,9 +136,9 @@ export default function Model({ low }: { low: boolean }) {
       const g = bake(mesh, lm);
       const kind: Kind = isOurs(mesh, g) ? 'ours' : within(mesh, ROAD) ? 'road' : within(mesh, SHELL) ? 'shell' : 'hall';
       const mini = kind === 'ours' && inVitrine(g);          // the 1:14 model: its LEDs must not bloom
-      // zones: the ceiling hides when the camera is above it, each door leaf slides on its own, "flat" casts no shadow
+      // zones: the ceiling hides when the camera is above it, each door leaf slides on its own, "flat" casts no shadow (in low mode shadows are off so collapse flat -> main)
       const zone: Zone = within(mesh, ['Hall_Ceiling']) ? 'ceil' : within(mesh, ['Ext_Door_L']) ? 'doorL' : within(mesh, ['Ext_Door_R']) ? 'doorR'
-        : NO_SHADOW.test(mesh.name) || within(mesh, ['Ext_', 'Hall_Skin', 'Hall_Pilasters']) ? 'flat' : 'main';
+        : !low && (NO_SHADOW.test(mesh.name) || within(mesh, ['Ext_', 'Hall_Skin', 'Hall_Pilasters'])) ? 'flat' : 'main';
       const ext = within(mesh, ['Ext_']);                    // the entrance: a night scene with its own light (lib/entrance.ts)
       const mlap = within(mesh, ['Suite_Meeting_Laptop_']) && !within(mesh, ['Suite_Meeting_Laptop_Screen_']) && mesh.material.name === 'Steel_Brushed';
       const btab = within(mesh, ['Suite_Meeting_Table']) && mesh.material.name === 'Marble_Calacatta';
@@ -148,6 +150,7 @@ export default function Model({ low }: { low: boolean }) {
     const root = new THREE.Group();
     const glows: Glow[] = [];
     const oursCasters: THREE.Mesh[] = [];
+    const oursMeshes: THREE.Mesh[] = [];
     const ceil: THREE.Mesh[] = [];
     const doors: { mesh: THREE.Mesh; dir: number }[] = [];
     for (const { mat, kind, mini, zone, lm, ext, mlap, btab, geos } of groups.values()) {
@@ -227,7 +230,11 @@ export default function Model({ low }: { low: boolean }) {
       mesh.castShadow = !glowing && !low && zone === 'main';
       if (zone === 'ceil') ceil.push(mesh);
       if (zone === 'doorL') doors.push({ mesh, dir: 1 }); if (zone === 'doorR') doors.push({ mesh, dir: -1 });   // three x = Blender x; left leaf goes to -x
-      if (ours && mesh.castShadow) oursCasters.push(mesh);   // shadows only once the pavilion exists
+      if (ours) {
+        mesh.visible = false;   // hidden until after first-page curtain lifts so pavilion shaders don't freeze initial load
+        oursMeshes.push(mesh);
+        if (mesh.castShadow) oursCasters.push(mesh);   // shadows only once the pavilion exists
+      }
       mesh.receiveShadow = !glowing && !ext && !low && !mlap;
       if (m.map && m.map.anisotropy < maxAniso) m.map.anisotropy = /^(Stand_|Hall_Finish)/.test(m.name) ? maxAniso : Math.min(4, maxAniso);
       if (m.emissiveMap) m.emissiveMap.anisotropy = m.map ? m.map.anisotropy : Math.min(4, maxAniso);
@@ -253,31 +260,34 @@ export default function Model({ low }: { low: boolean }) {
         patchReveal(deckMat, 'ours');
         const deckMesh = new THREE.Mesh(deckMerged, deckMat);
         deckMesh.receiveShadow = false;
+        deckMesh.visible = false;
+        oursMeshes.push(deckMesh);
         root.add(deckMesh);
       }
     }
     console.log('exora: draw groups', root.children.length);
-    return { root, glows, oursCasters, ceil, doors };
+    return { root, glows, oursCasters, oursMeshes, ceil, doors };
   }, [gltf, low, maxAniso]);
 
   // the floor is lit by two lightmaps baked in Cycles (scripts/exora/bake_floor.py): act 1 without the pavilion, then with it.
   // They replace all diffuse light on the floor (no realtime shadows needed); the spots still leave glossy highlights.
   const { floorMesh, floorLm } = useMemo(() => {
-    const load = (f: string) => {
-      const t = texLoader.load(f); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = low ? 2 : 8; return t;
+    const load = (f: string, bg = false) => {
+      const t = (bg ? bgTexLoader : texLoader).load(f); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = low ? 4 : 8; return t;
     };
     const dir = `/lightmaps/${low ? 'low/' : ''}`;
-    const lmA = load(`${dir}floor_A.webp?v=${LM_V}`), lmB = load(`${dir}floor_B.webp?v=${LM_V}`);
+    const lmA = load(`${dir}floor_A.webp?v=${LM_V}`), lmB = load(`${dir}floor_B.webp?v=${LM_V}`, true);
     const floorLm = { uLmB: { value: lmB }, uLmMix: { value: 0 } };
     // polished concrete (Poly Haven "smooth_concrete_floor", made grey, joint on the tile border): stains and scratches
     // in the colour, rougher scratches and joints in the roughness map, so the spots' reflections break up like on a real slab
     const [rx, ry] = [HALL_W / SLAB, HALL_D / SLAB];
     const fix = (t: THREE.Texture) => { t.repeat.set(rx, ry); t.anisotropy = maxAniso; return t; };
     const mat = new THREE.MeshStandardMaterial({
-      map: fix(tex('concrete_diff', true, low)), normalMap: fix(tex('concrete_nor', false, low)), roughnessMap: fix(tex('concrete_rough', false, low)),
-      roughness: 1, metalness: 0, lightMap: lmA, lightMapIntensity: LM_SCALE * Math.PI,
+      map: fix(tex('concrete_diff', true, low)),
+      ...(low ? {} : { normalMap: fix(tex('concrete_nor', false, low)), roughnessMap: fix(tex('concrete_rough', false, low)) }),
+      roughness: low ? 0.55 : 1, metalness: 0, lightMap: lmA, lightMapIntensity: LM_SCALE * Math.PI,
     });
-    mat.normalScale.set(0.6, 0.6);
+    if (!low) mat.normalScale.set(0.6, 0.6);
     patchReveal(mat, 'hall', (shader) => {
       Object.assign(shader.uniforms, floorLm);
       shader.fragmentShader = shader.fragmentShader
@@ -308,10 +318,11 @@ export default function Model({ low }: { low: boolean }) {
     const mat = new THREE.MeshBasicMaterial({ map: reservedTexture(low), transparent: true, depthWrite: false, opacity: 1 });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(PLOT.w, PLOT.d), mat);
     m.rotation.x = -Math.PI / 2; m.position.set(PLOT.cx, 0.012, -PLOT.cy); m.renderOrder = 2;
+    m.visible = false;
     return m;
   }, [low]);
 
-  // night sky seen from the forecourt (and through the door): a dome with a faint warm horizon and a few stars
+  // night sky seen from the forecourt (and through the door): a dome with a faint warm horizon and a few stars (hidden behind 17m facade on gate shot)
   const sky = useMemo(() => {
     const w = low ? 512 : 1024, h = low ? 256 : 512;
     const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -322,7 +333,7 @@ export default function Model({ low }: { low: boolean }) {
     g.fillStyle = grd; g.fillRect(0, 0, w, h);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.Mesh(new THREE.SphereGeometry(230, low ? 24 : 48, low ? 12 : 24), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, depthWrite: false }));
-    m.renderOrder = -10; m.frustumCulled = false;
+    m.renderOrder = -10; m.frustumCulled = false; m.visible = false;
     // stars: points on the upper dome (a texture would be far too coarse at this size)
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const pts: number[] = [];
@@ -339,10 +350,27 @@ export default function Model({ low }: { low: boolean }) {
   }, [low]);
 
   const shown = useRef(false);
+  const warmIdx = useRef(0);
+  const readyAt = useRef(0);
+  const lastWarm = useRef(0);
   useFrame(() => {
     if (!shown.current) { shown.current = true; state.loaded = true; }
     const s = state.free ? FREE : story(state.progress);
-    revealUniforms.uReveal.value = s.reveal;
+    const active = state.free || s.reveal > 0.001;
+    revealUniforms.uReveal.value = active ? s.reveal : -1;
+    // stagger pavilion shader compilation (2 meshes every ~55ms) after first page has appeared, or unhide immediately if needed
+    if (warmIdx.current < oursMeshes.length) {
+      if (active) {
+        while (warmIdx.current < oursMeshes.length) oursMeshes[warmIdx.current++].visible = true;
+      } else if (state.ready) {
+        const now = performance.now();
+        if (!readyAt.current) readyAt.current = now;
+        if (now - readyAt.current > 800 && now - lastWarm.current > 85) {
+          lastWarm.current = now;
+          oursMeshes[warmIdx.current++].visible = true;
+        }
+      }
+    }
     revealUniforms.uDim.value = s.dim;
     lmUniforms.uLmLight.value = 0.35 + 0.65 * s.light;                         // the pavilion's own lamps come on with the build
     floorLm.uLmMix.value = THREE.MathUtils.smoothstep(s.reveal, 0, REVEAL_MAX);   // the floor light follows the build
@@ -350,7 +378,8 @@ export default function Model({ low }: { low: boolean }) {
     for (const m of oursCasters) m.castShadow = cast;
     revealUniforms.uEdge.value = 1 - THREE.MathUtils.smoothstep(s.reveal, REVEAL_MAX * 0.8, REVEAL_MAX);
     (reserved.material as THREE.MeshBasicMaterial).opacity = s.reserved;
-    reserved.visible = s.reserved > 0.01;
+    reserved.visible = state.ready && s.reserved > 0.01;
+    sky.visible = state.ready;
     // the ceiling is drawn only from below (the final plan looks down through it); the glass doors open as one walks up to them
     const above = camera.position.y > 10.9;
     for (const m of ceil) m.visible = !above;
