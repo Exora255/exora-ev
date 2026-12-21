@@ -1,11 +1,31 @@
 import type { Metadata, Viewport } from 'next';
-import { Instrument_Serif, Inter_Tight, IBM_Plex_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 
-// display serif: narrow, high contrast, with a true italic (free, close to the reference site's own typeface)
-const serif = Instrument_Serif({ subsets: ['latin'], weight: ['400'], style: ['normal', 'italic'], variable: '--f-serif' });
-const sans = Inter_Tight({ subsets: ['latin'], weight: ['400', '500'], variable: '--f-sans' });
-const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['500'], variable: '--f-mono' });
+// Self-hosted fonts (originally Instrument Serif, Inter Tight, IBM Plex Mono from Google Fonts)
+// Avoids build-time Google Fonts network/loader failures in CI (e.g. Cloudflare builds)
+const serif = localFont({
+  src: [
+    { path: './fonts/instrument-serif-normal.woff2', weight: '400', style: 'normal' },
+    { path: './fonts/instrument-serif-italic.woff2', weight: '400', style: 'italic' },
+  ],
+  variable: '--f-serif',
+  display: 'swap',
+});
+const sans = localFont({
+  src: './fonts/inter-tight.woff2',
+  weight: '400 500',
+  style: 'normal',
+  variable: '--f-sans',
+  display: 'swap',
+});
+const mono = localFont({
+  src: './fonts/ibm-plex-mono-500.woff2',
+  weight: '500',
+  style: 'normal',
+  variable: '--f-mono',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: 'Exora — Pavillon d’exposition',
