@@ -19,6 +19,9 @@ export default function CameraRig() {
   const tgt = useRef(new THREE.Vector3());
   const mouse = useRef(new THREE.Vector2());
   const par = useRef(new THREE.Vector2());
+  const wantShift = useRef(new THREE.Vector2());
+  const right = useRef(new THREE.Vector3());
+  const lastView = useRef({ w: 0, h: 0, ox: NaN, oy: NaN, fov: NaN });
 
   useEffect(() => {
     POS_CURVE.getPoint(0, camera.position);
@@ -34,18 +37,27 @@ export default function CameraRig() {
     // keep the subject beside the text card: shift the picture (on phones the cards sit at the bottom, so shift up)
     const [sx, sy] = shiftAt(u);
     const narrow = size.width < 760;
-    const want = narrow ? new THREE.Vector2(0, sx !== 0 || sy !== 0 ? 0.14 : 0) : new THREE.Vector2(sx, sy);
-    shift.current.x = THREE.MathUtils.damp(shift.current.x, want.x, 4, dt);
-    shift.current.y = THREE.MathUtils.damp(shift.current.y, want.y, 4, dt);
-    camera.setViewOffset(size.width, size.height, -shift.current.x * size.width, shift.current.y * size.height, size.width, size.height);
+    wantShift.current.set(narrow ? 0 : sx, narrow ? (sx !== 0 || sy !== 0 ? 0.14 : 0) : sy);
+    shift.current.x = THREE.MathUtils.damp(shift.current.x, wantShift.current.x, 4, dt);
+    shift.current.y = THREE.MathUtils.damp(shift.current.y, wantShift.current.y, 4, dt);
+    const ox = -shift.current.x * size.width;
+    const oy = shift.current.y * size.height;
+    let projDirty = false;
+    const lv = lastView.current;
+    if (lv.w !== size.width || lv.h !== size.height || Math.abs(lv.ox - ox) > 0.05 || Math.abs(lv.oy - oy) > 0.05) {
+      camera.setViewOffset(size.width, size.height, ox, oy, size.width, size.height);
+      lv.w = size.width; lv.h = size.height; lv.ox = ox; lv.oy = oy;
+      projDirty = true;
+    }
     POS_CURVE.getPoint(u, pos.current);
     TGT_CURVE.getPoint(u, tgt.current);
     // parallax proportional to the shot distance (a few cm inside, ~1 m on wide shots)
     par.current.lerp(mouse.current, 0.05);
     const dive = diveBlend(u);
     const d = pos.current.distanceTo(tgt.current) * 0.025 * (1 - dive);     // no parallax once we dive into the laptop screen
-    const right = new THREE.Vector3().subVectors(tgt.current, pos.current).cross(camera.up).normalize();
-    pos.current.addScaledVector(right, par.current.x * d).add(new THREE.Vector3(0, -par.current.y * d * 0.6, 0));
+    right.current.subVectors(tgt.current, pos.current).cross(camera.up).normalize();
+    pos.current.addScaledVector(right.current, par.current.x * d);
+    pos.current.y -= par.current.y * d * 0.6;
     easing.damp3(camera.position, pos.current, 0.28, dt);
     easing.damp3(look.current, tgt.current, 0.28, dt);
     camera.lookAt(look.current);
@@ -56,8 +68,13 @@ export default function CameraRig() {
       const wide = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * (SCREEN_ASPECT / aspect)));
       fov = THREE.MathUtils.lerp(fov, wide, dive);
     }
-    camera.fov = dive > 0 ? fov : THREE.MathUtils.damp(camera.fov, fov, 6, dt);
-    camera.updateProjectionMatrix();
+    const nextFov = dive > 0 ? fov : THREE.MathUtils.damp(camera.fov, fov, 6, dt);
+    if (Math.abs(lv.fov - nextFov) > 1e-4) {
+      camera.fov = nextFov;
+      lv.fov = nextFov;
+      projDirty = true;
+    }
+    if (projDirty) camera.updateProjectionMatrix();
   });
 
   return free ? (

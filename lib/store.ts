@@ -10,7 +10,7 @@ export const state = {
   site: false,          // scrolled past the laptop dive: the 2D site covers the window
   free: false,          // free exploration (OrbitControls)
   sound: false,
-  low: false,           // light quality mode
+  low: true,            // unified lightweight rendering mode
   webglFailed: false,   // WebGL unavailable or lost context: fall back cleanly to 2D site
 };
 

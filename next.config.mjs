@@ -11,7 +11,12 @@ const nextConfig = {
     return config;
   },
   async headers() {
-    return [{ source: '/(models|draco)/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] }];
+    return [
+      {
+        source: '/(models|draco|lightmaps|textures|site|projects)/:path*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
+    ];
   },
 };
 export default nextConfig;

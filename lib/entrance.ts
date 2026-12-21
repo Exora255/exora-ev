@@ -33,7 +33,6 @@ const makeEntGlsl = (step: number, count: number) => /* glsl */ `
     return s;
   }`;
 
-const GLSL_HIGH = makeEntGlsl(1, N);
 const GLSL_LOW = makeEntGlsl(LOW_STEP, N_LOW);
 
 type Shader = THREE.WebGLProgramParametersWithUniforms;
@@ -42,7 +41,7 @@ type Shader = THREE.WebGLProgramParametersWithUniforms;
 export function patchBaked(shader: Shader) {
   Object.assign(shader.uniforms, entUniforms);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\n' + GLSL_HIGH)
+    .replace('#include <common>', '#include <common>\n' + GLSL_LOW)
     .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
       #ifdef USE_LIGHTMAP
         irradiance = texture2D(lightMap, vLightMapUv).rgb * lightMapIntensity * uEntExp;
@@ -56,10 +55,10 @@ export function patchBaked(shader: Shader) {
 }
 
 /** plants and unbaked parts: the entrance's own lamps as point lights; wrap > 0 lets light round the foliage */
-export const patchLit = (wrap: number, foliage: boolean, low = false) => (shader: Shader) => {
+export const patchLit = (wrap: number, foliage: boolean) => (shader: Shader) => {
   Object.assign(shader.uniforms, entUniforms);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\n' + (low ? GLSL_LOW : GLSL_HIGH))
+    .replace('#include <common>', '#include <common>\n' + GLSL_LOW)
     // scene.environment ignores material.envMapIntensity: the bright room is cut here (metal keeps a little so it still reads as metal)
     .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance = vec3(0.0); iblIrradiance = vec3(0.0); radiance *= step(0.2, material.metalness) * 1.2;')
     .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -69,14 +68,6 @@ export const patchLit = (wrap: number, foliage: boolean, low = false) => (shader
   if (foliage) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;', 'float faceDirection = 1.0;'));
-    if (!low) {
-      // far away the small mip levels average the leaves' alpha below the cut and the crown thins out: raise it with the mip level
-      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-        #ifdef USE_MAP
-        { vec2 tsz = vec2(textureSize(map, 0)); vec2 ddx = dFdx(vMapUv) * tsz, ddy = dFdy(vMapUv) * tsz;
-          diffuseColor.a *= 1.0 + 0.45 * max(0.0, 0.5 * log2(max(dot(ddx, ddx), dot(ddy, ddy)))); }
-        #endif`);
-    }
   }
 };
 
@@ -108,26 +99,20 @@ export const FOLIAGE = /^Ext_(Tree_Leaves|Shrub|Flower)/;
 export const isGlass = (name: string) => name.startsWith('Glass_Clear');
 
 /** real stone on the entrance's flat-coloured materials (textures: scripts/exora/prep_textures.py) */
-export function dressExt(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, tex: (f: string, srgb: boolean) => THREE.Texture, maxAniso = 8, low = false) {
-  const stone = (f: string, tile: number, rough: number, nrm: number, roughMap = false) => {
+export function dressExt(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, tex: (f: string, srgb: boolean) => THREE.Texture) {
+  const stone = (f: string, tile: number, rough: number) => {
     m.map = tex(f + '_diff', true);
-    if (!low) {
-      m.normalMap = tex(f + '_nor', false); m.normalScale.set(nrm, nrm);
-      if (roughMap) { m.roughnessMap = tex(f + '_rough', false); m.roughness = 1; } else m.roughness = rough;
-    } else {
-      m.normalMap = null; m.roughnessMap = null; m.roughness = rough;
-    }
-    for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = maxAniso;
+    m.normalMap = null; m.roughnessMap = null; m.roughness = rough;
+    m.map.anisotropy = 4;
     m.color.setScalar(1); m.metalness = 0;
     boxUV(geo, tile);
   };
   const n = m.name;
-  if (n.startsWith('Ext_Stone')) stone('stone', 1.5, 0.5, 0.7);                     // cream limestone: portal, path, planters, pots
-  else if (n.startsWith('Ext_Facade_Stone')) { stone('facade', 2.3, 0.42, 0.8); m.color.setRGB(1.9, 1.64, 1.3); }   // dark granite cladding; neutral so the warm washes read warm
-  else if (n.startsWith('Ext_Paving')) stone('paving', 2.0, 0.6, 0.9, true);        // forecourt setts
+  if (n.startsWith('Ext_Stone')) stone('stone', 1.5, 0.5);                     // cream limestone: portal, path, planters, pots
+  else if (n.startsWith('Ext_Facade_Stone')) { stone('facade', 2.3, 0.42); m.color.setRGB(1.9, 1.64, 1.3); }   // dark granite cladding; neutral so the warm washes read warm
+  else if (n.startsWith('Ext_Paving')) stone('paving', 2.0, 0.6);        // forecourt setts
   else if (FOLIAGE.test(n)) {
-    // alpha-tested cards; with MSAA the cut-out edge is smoothed (alpha to coverage)
-    m.transparent = false; m.alphaTest = low ? 0.35 : 0.3; m.alphaToCoverage = !low; m.depthWrite = true; m.side = THREE.DoubleSide;
+    m.transparent = false; m.alphaTest = 0.35; m.alphaToCoverage = false; m.depthWrite = true; m.side = THREE.DoubleSide;
     m.roughness = 0.7; m.metalness = 0; m.normalMap = null;
     // the scans are darker and yellower than the living plant under a warm lamp
     if (n.startsWith('Ext_Tree_Leaves')) m.color.setRGB(1.1, 1.75, 2.2);

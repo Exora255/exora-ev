@@ -49,7 +49,7 @@ export default function Laptop() {
     deck: new THREE.MeshStandardMaterial({ color: '#2b2c30', metalness: 0.5, roughness: 0.5 }),
     glass: new THREE.MeshBasicMaterial({ map: screenTexture() }),
   }), []);
-  const tmp = useMemo(() => ({ v: new THREE.Vector3(), q: new Array<number>(8) }), []);
+  const tmp = useMemo(() => ({ v: new THREE.Vector3(), view: new THREE.Vector3(), q: new Array<number>(8) }), []);
   const screenRef = useMemo(() => ({ current: null as THREE.Mesh | null }), []);
   const groupRef = useMemo(() => ({ current: null as THREE.Group | null }), []);
 
@@ -63,7 +63,7 @@ export default function Laptop() {
     let ok = true;
     LOCAL.forEach(([sx, sy], i) => {
       const v = tmp.v.set((sx * SCREEN.w) / 2, (sy * SCREEN.h) / 2, 0).applyMatrix4(scr.matrixWorld);
-      const viewZ = v.clone().applyMatrix4(camera.matrixWorldInverse).z;
+      const viewZ = tmp.view.copy(v).applyMatrix4(camera.matrixWorldInverse).z;
       if (viewZ > -camera.near) ok = false;
       v.project(camera);
       tmp.q[2 * i] = ((v.x + 1) / 2) * innerWidth;
@@ -78,7 +78,7 @@ export default function Laptop() {
   return (
     <group ref={(o) => { groupRef.current = o; }} position={p}>
       {/* base: faces +z in three = towards the visitor (Blender -y) */}
-      <RoundedBox args={[L.baseW, L.baseH, L.baseD]} radius={0.005} smoothness={3} position={[0, L.baseH / 2, 0]} material={alu} castShadow />
+      <RoundedBox args={[L.baseW, L.baseH, L.baseD]} radius={0.005} smoothness={3} position={[0, L.baseH / 2, 0]} material={alu} />
       <mesh position={[0, L.baseH + 0.0004, -0.03]} rotation={[-Math.PI / 2, 0, 0]} material={deck}>
         <planeGeometry args={[0.29, 0.11]} />
       </mesh>
@@ -87,7 +87,7 @@ export default function Laptop() {
       </mesh>
       {/* lid, hinged at the back edge */}
       <group position={[0, L.baseH, -L.baseD / 2]} rotation={[tilt, 0, 0]}>
-        <RoundedBox args={[L.baseW, L.lidH, L.lidT]} radius={0.0028} smoothness={3} position={[0, L.lidH / 2, -L.lidT / 2]} material={alu} castShadow />
+        <RoundedBox args={[L.baseW, L.lidH, L.lidT]} radius={0.0028} smoothness={3} position={[0, L.lidH / 2, -L.lidT / 2]} material={alu} />
         <mesh position={[0, L.lidH / 2, 0.0002]} material={dark}>
           <planeGeometry args={[L.baseW - 0.006, L.lidH - 0.006]} />
         </mesh>

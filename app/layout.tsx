@@ -16,6 +16,12 @@ export const viewport: Viewport = { themeColor: '#0b0a0b' };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fr" className={`locked ${serif.variable} ${sans.variable} ${mono.variable}`}>
+      <head>
+        <link rel="preload" href="/models/exora.glb?v=21" as="fetch" crossOrigin="anonymous" />
+        <link rel="preload" href="/draco/draco_decoder.wasm" as="fetch" crossOrigin="anonymous" />
+        <link rel="preload" href="/draco/draco_wasm_wrapper.js" as="script" />
+        <link rel="preload" href="/lightmaps/low/entrance.webp?v=6" as="image" />
+      </head>
       <body>{children}</body>
     </html>
   );
