@@ -1,0 +1,91 @@
+/* ---- the clients (components/site/Clients.tsx): one photograph, 70% of the page wide, that the scroll changes while the
+   page stays in place. --o goes from 0 (slider) to 1 (a project is open: the photograph is the right half of the page). */
+.site-inner section.s-clients { position: relative; height: calc(100vh + var(--n) * 62vh); height: calc(100svh + var(--n) * 62svh); padding: 0; background: #000; color: var(--ivory); }
+.cl-stage { --o: 0; --a: 1; position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
+.cl-glows i { position: absolute; inset: 0; opacity: 0; background: radial-gradient(56% 62% at 50% 52%, rgb(var(--light) / .3), rgb(var(--light) / .1) 62%, transparent 86%); }
+.cl-glows i:first-child { opacity: 1; }
+
+.cl-h { position: absolute; z-index: 3; top: 3vh; left: 0; right: 0; text-align: center; pointer-events: none;
+  font-family: var(--f-serif); font-weight: 400; font-size: min(4.2vw, 7.8vh); line-height: 1; letter-spacing: -.012em; }
+/* each word is a small window: what is inside rises into it */
+.cl-h span, .cl-name h3 span, .cl-big span { display: inline-block; vertical-align: top; overflow: hidden; white-space: pre; padding: .12em .06em .2em; margin: -.12em -.06em -.2em; }
+.cl-h span:not(:last-child), .cl-name h3 span:not(:last-child), .cl-big span:not(:last-child) { margin-right: .14em; }
+.cl-h i, .cl-name i, .cl-big i { display: inline-block; font-style: normal; }
+
+/* the photograph */
+.cl-frame { position: absolute; z-index: 2; overflow: hidden; background: #0b0b0c;
+  left: calc(15% + 29% * var(--o)); width: calc(70% - 14% * var(--o)); top: calc(13.5% * (1 - var(--o))); height: calc(75.5% + 24.5% * var(--o));
+  border-radius: calc(8px * (1 - var(--o))); transform: translateY(calc((1 - var(--a)) * 7vh)) scale(calc(.86 + .14 * var(--a))); }
+.cl-slide, .cl-pic, .cl-shade, .cl-layer { position: absolute; inset: 0; }
+.cl-slide { overflow: hidden; }
+.cl-pic, .cl-slide { will-change: transform; }
+.cl-frame img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; user-select: none; }
+.cl-pic.pair img:first-child { width: calc(50% - 3px + (50% + 3px) * var(--o)); }
+.cl-pic.pair img:last-child { left: calc(50% + 3px + 50% * var(--o)); width: calc(50% - 3px); }
+.cl-shade { background: #000; opacity: 0; }
+
+.cl-foot { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 46%; pointer-events: none; background: linear-gradient(transparent, rgba(0, 0, 0, .36) 45%, rgba(0, 0, 0, .82)); }
+.cl-name { position: absolute; left: clamp(20px, 2.4vw, 46px); bottom: clamp(16px, 3.4vh, 36px); }
+.cl-name h3 { font-family: var(--f-serif); font-weight: 400; font-size: min(4.6vw, 9.4vh); line-height: 1; letter-spacing: -.012em; white-space: nowrap; }
+.cl-name p { margin-top: .5vh; font-size: clamp(16px, min(1.25vw, 2.8vh), 22px); font-weight: 500; }
+.cl-name + .cl-name p { visibility: hidden; opacity: 0; }
+.cl-open { position: absolute; z-index: 3; inset: 0; width: 100%; cursor: pointer; }
+.cl-open span { position: absolute; right: clamp(18px, 2.2vw, 40px); bottom: clamp(18px, 3.8vh, 38px); display: inline-flex; align-items: center; gap: 12px; height: clamp(46px, 7.2vh, 56px); padding: 0 20px 0 24px; border-radius: 999px;
+  background: var(--ivory); color: #0b0a0b; font-size: clamp(15px, 1.05vw, 18px); font-weight: 500; transition: background .3s; }
+.cl-open svg, .cl-back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform .45s cubic-bezier(.16, 1, .3, 1); }
+.cl-open:hover span { background: #fff; }
+.cl-open:hover svg { transform: translate(2px, -2px); }
+.cl-open:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: -6px; border-radius: 8px; }
+
+/* all the clients, and how far along the scroll is */
+.cl-nav { position: absolute; z-index: 2; left: 15%; width: 70%; top: 89%; bottom: 0; padding-top: 2.2vh; }
+.cl-line { height: 2px; background: rgba(245, 238, 229, .2); }
+.cl-line i { display: block; height: 100%; background: var(--gold-hi); transform: scaleX(0); transform-origin: 0 50%; }
+.cl-list { display: flex; justify-content: space-between; gap: 14px; margin-top: .5vh; }
+.cl-list button { padding: 6px 0; min-height: 30px; font-size: clamp(14px, 1.08vw, 19px); white-space: nowrap; color: rgba(245, 238, 229, .62); transition: color .3s; }
+.cl-list button:hover, .cl-list button[aria-current="true"] { color: var(--ivory); }
+.cl-list button:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; border-radius: 4px; }
+
+/* the left page of an open project */
+.cl-panel { position: absolute; z-index: 1; left: 0; top: 0; bottom: 0; width: 44%; visibility: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; display: flex; flex-direction: column; padding: 4.4vh clamp(28px, 3.4vw, 64px) 4vh var(--pad); }
+.cl-back { flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 10px; height: 46px; padding: 0 20px 0 16px; border-radius: 999px; border: 1px solid rgba(245, 238, 229, .36); color: var(--ivory); font-size: clamp(15px, 1.05vw, 18px); font-weight: 500; transition: background .3s, color .3s; }
+.cl-back:hover { background: var(--ivory); color: #0b0a0b; }
+.cl-back:hover svg { transform: translateX(-3px); }
+.cl-back:focus-visible, .cl-more button:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; }
+.cl-body { margin: auto 0; padding-top: 2.4vh; }
+.cl-big { font-family: var(--f-serif); font-weight: 400; font-size: min(4.8vw, 10vh); line-height: .98; letter-spacing: -.014em; }
+.cl-event { margin-top: 1vh; font-size: clamp(16px, min(1.3vw, 2.9vh), 24px); font-weight: 500; color: var(--gold-hi); }
+.cl-p { max-width: 34em; margin-top: 1.7vh; font-size: clamp(16px, min(1.18vw, 2.65vh), 21px); line-height: 1.5; color: rgba(245, 238, 229, .86); text-wrap: pretty; }
+.cl-more { display: flex; gap: 10px; margin-top: 3vh; max-width: 780px; }
+.cl-more button { flex: 1 1 0; max-width: 21vw; overflow: hidden; border-radius: 6px; height: min(19vh, 11vw); cursor: pointer; }
+.cl-more img { width: 100%; height: 100%; object-fit: cover; transition: transform .7s cubic-bezier(.16, 1, .3, 1); }
+.cl-more button:hover img { transform: scale(1.07); }
+html.cl-reading .site-bar { transform: translateY(-110%); }
+
+/* short of room for all the names */
+@media (max-width: 1180px) { .cl-list { display: none; } .cl-nav { padding-top: 3.4vh; } .cl-name { bottom: calc(clamp(18px, 3.8vh, 38px) + 68px); } }
+
+/* a phone: the photograph is upright; an open project has it on top, and its text underneath */
+@media (max-width: 760px) {
+  .site-inner section.s-clients { height: calc(100svh + var(--n) * 56svh); }
+  .cl-stage { height: 100svh; }
+  .cl-h { top: 3.6%; padding: 0 6vw; font-size: min(12.4vw, 6.6svh); line-height: .98; text-wrap: balance; }
+  .cl-frame { left: calc(5% * (1 - var(--o))); width: calc(90% + 10% * var(--o)); top: calc(20.5% * (1 - var(--o))); height: calc(68% - 24% * var(--o)); }
+  .cl-pic.pair img:first-child { width: 100%; }
+  .cl-pic.pair img:last-child { display: none; }
+  .cl-foot { height: 62%; }
+  .cl-name { right: 20px; bottom: 82px; }
+  .cl-name h3 { font-size: 10.6vw; white-space: normal; }
+  .cl-name p { font-size: 17px; margin-top: 6px; }
+  .cl-open span { left: 20px; right: auto; bottom: 20px; height: 48px; font-size: 16px; }
+  .cl-nav { left: 5%; width: 90%; top: 90.5%; }
+  .cl-panel { top: 44%; width: 100%; padding: 22px 6vw 96px; }
+  .cl-back { height: 44px; font-size: 16px; }
+  .cl-body { margin: 0; padding-top: 18px; }
+  .cl-big { font-size: 11.6vw; }
+  .cl-event { font-size: 17px; }
+  .cl-p { font-size: 17px; margin-top: 12px; }
+  .cl-more { margin-top: 20px; }
+  .cl-more button { height: 27vw; max-width: 44vw; }
+}
+@media (prefers-reduced-motion: reduce) { .cl-more img, .cl-open svg, .cl-back svg { transition: none; } }

@@ -1,11 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { useStore } from '@/lib/store';
+import { setState, useStore } from '@/lib/store';
 
 type Message = { role: 'user' | 'assistant'; text: string; error?: boolean };
 
-const WELCOME = 'Bonjour ! Je suis l’assistant Exora. Posez-moi vos questions sur nos stands, nos pavillons sur mesure ou votre prochain salon.';
-const SUGGESTIONS = ['Quels sont vos services ?', 'Comment demander un devis ?', 'Parlez-moi de ce pavillon'];
+const WELCOME = 'Hello! I’m the Exora assistant. Ask me anything about our stands, our custom pavilions or your next show.';
+const SUGGESTIONS = ['What services do you offer?', 'How do I get a quote?', 'Tell me about this pavilion'];
 
 function makeId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -44,7 +44,8 @@ function RobotIcon({ size = 24 }: { size?: number }) {
 
 export default function ChatBot() {
   const ready = useStore('ready');
-  const [open, setOpen] = useState(false);
+  const open = useStore('chat');
+  const setOpen = (chat: boolean) => setState({ chat });
   const [messages, setMessages] = useState<Message[]>([{ role: 'assistant', text: WELCOME }]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -111,12 +112,12 @@ export default function ChatBot() {
       const ok = Boolean(res.ok && data?.reply);
       const reply = ok
         ? String(data.reply)
-        : 'Désolé, une erreur est survenue. Vous pouvez nous contacter à contact@exora-events.com.';
+        : 'Sorry, something went wrong. You can write to us at contact@exora-events.com.';
       setMessages((prev) => [...prev, { role: 'assistant', text: reply, error: !ok }]);
     } catch {
       setMessages((prev) => [
         ...prev,
-        { role: 'assistant', text: 'Impossible de joindre le serveur pour le moment. Contact : contact@exora-events.com.', error: true },
+        { role: 'assistant', text: 'I can’t reach the server right now. You can write to us at contact@exora-events.com.', error: true },
       ]);
     } finally {
       setLoading(false);
@@ -126,16 +127,16 @@ export default function ChatBot() {
   return (
     <>
       {open && (
-        <aside className="chat-box" ref={boxRef} data-lenis-prevent role="dialog" aria-label="Assistant Exora">
+        <aside className="chat-box" ref={boxRef} data-lenis-prevent role="dialog" aria-label="Exora assistant">
           <header className="chat-head">
             <div className="chat-title">
               <span className="chat-avatar"><RobotIcon size={18} /></span>
               <div>
-                <p className="chat-name">Assistant Exora</p>
-                <p className="mono chat-sub">EN LIGNE · EXORA EVENTS</p>
+                <p className="chat-name">Exora assistant</p>
+                <p className="mono chat-sub">ONLINE · EXORA EVENTS</p>
               </div>
             </div>
-            <button type="button" className="chat-close" onClick={() => setOpen(false)} aria-label="Fermer le chat">
+            <button type="button" className="chat-close" onClick={() => setOpen(false)} aria-label="Close the chat">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
                 <path d="M3 3l10 10M13 3L3 13" />
               </svg>
@@ -156,7 +157,7 @@ export default function ChatBot() {
               </div>
             )}
             {loading && (
-              <div className="chat-msg assistant typing" aria-label="En train d’écrire">
+              <div className="chat-msg assistant typing" aria-label="Typing">
                 <span /><span /><span />
               </div>
             )}
@@ -174,11 +175,11 @@ export default function ChatBot() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Posez votre question…"
+              placeholder="Ask your question…"
               disabled={loading}
               maxLength={800}
             />
-            <button type="submit" className="chat-send" disabled={loading || !input.trim()} aria-label="Envoyer">
+            <button type="submit" className="chat-send" disabled={loading || !input.trim()} aria-label="Send">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M5 12h14M13 5l7 7-7 7" />
               </svg>
@@ -191,8 +192,8 @@ export default function ChatBot() {
         ref={fabRef}
         type="button"
         className={`chat-fab ${open ? 'open' : ''}`}
-        onClick={() => setOpen((v) => !v)}
-        aria-label={open ? 'Fermer l’assistant Exora' : 'Ouvrir l’assistant Exora'}
+        onClick={() => setOpen(!open)}
+        aria-label={open ? 'Close the Exora assistant' : 'Open the Exora assistant'}
         aria-expanded={open}
       >
         <RobotIcon size={24} />

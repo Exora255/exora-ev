@@ -3,7 +3,8 @@ import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { SHOTS, TOTAL, holdWindow, ramp } from '@/lib/shots';
 import { setState, state, useStore } from '@/lib/store';
-import { lenisRef, tourEnd } from '@/lib/lenis';
+import { lenisRef } from '@/lib/lenis';
+import { jumpToSection } from '@/lib/enter';
 import { startSound, stopSound } from '@/lib/sound';
 import Squeeze from './Squeeze';
 
@@ -18,7 +19,6 @@ export default function Overlay() {
   const free = useStore('free');
   const sound = useStore('sound');
   const entered = useStore('entered');
-  const ready = useStore('ready');
 
   useEffect(() => {
     const wins = CHAPTERS.map((s) => holdWindow(s.id));
@@ -31,7 +31,7 @@ export default function Overlay() {
         el.style.opacity = String(v);
         el.style.visibility = v < 0.01 ? 'hidden' : 'visible';
         el.style.setProperty('--v', String(v));
-        el.classList.toggle('on', v > 0.45 && (i > 0 || state.ready));     // the letters un-squeeze / squeeze out (see Squeeze); the welcome waits for the curtain
+        el.classList.toggle('on', v > 0.45 && (i > 0 || state.entered));   // the letters un-squeeze / squeeze out (see Squeeze); the welcome waits for the sound choice
       });
       let idx = 0; wins.forEach((w, i) => { if (p >= w.start - FADE) idx = i; });
       if (idx !== current && counter.current) { current = idx; counter.current.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(CHAPTERS.length).padStart(2, '0')}`; }
@@ -41,16 +41,6 @@ export default function Overlay() {
     gsap.ticker.add(tick);
     return () => { gsap.ticker.remove(tick); };
   }, []);
-
-  /** the visitor pushes the door: unlock the scroll, then walk in to the first station on our own */
-  const enter = (withSound: boolean) => {
-    if (withSound) startSound();
-    setState({ entered: true, sound: withSound });
-    document.documentElement.classList.remove('locked');
-    const lenis = lenisRef.current; if (!lenis) return;
-    lenis.start();
-    lenis.scrollTo(holdWindow('hall').start * tourEnd() + 2, { duration: 5.2, easing: (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2) });
-  };
 
   const toggleFree = () => {
     const f = !state.free;
@@ -64,11 +54,20 @@ export default function Overlay() {
   return (
     <>
       <header className={`hud ${entered ? 'in' : ''}`}>
-        <span className="brand">Exora</span>
-        <nav>
-          <button className="link" onClick={toggleSound}>{sound ? 'SON ●' : 'SON ○'}</button>
-          <button className="link" onClick={toggleFree}>{free ? 'REVENIR AU PARCOURS' : 'EXPLORER LIBREMENT'}</button>
-        </nav>
+        <img className="brand" src="/site/exora-mark.webp?v=1" alt="Exora Events" width={196} height={168} />
+        <button className={`hud-ico ${free ? 'on' : ''}`} onClick={toggleFree} aria-pressed={free} aria-label={free ? 'Back to the tour' : 'Explore freely'} data-tip={free ? 'Back to the tour' : 'Explore freely'}>
+          <svg viewBox="0 0 24 24" aria-hidden><circle cx="12" cy="12" r="2.2" /><ellipse cx="12" cy="12" rx="9.5" ry="4" /><ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(60 12 12)" /><ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(120 12 12)" /></svg>
+        </button>
+        <button className={`hud-ico snd ${sound ? 'on' : ''}`} onClick={toggleSound} aria-pressed={sound} aria-label={sound ? 'Turn the sound off' : 'Turn the sound on'} data-tip={sound ? 'Turn the sound off' : 'Turn the sound on'}>
+          <svg viewBox="0 0 24 24" aria-hidden><path className="spk" d="M3.5 9.2v5.6h3.8l4.7 3.9V5.3L7.3 9.2H3.5z" />
+            {sound ? <g className="bars"><path d="M15.5 9.5v5" /><path d="M18.2 7.5v9" /><path d="M20.9 10v4" /></g> : <path d="M16 9.5l5 5m0-5l-5 5" />}
+          </svg>
+        </button>
+        <button className="hud-skip" onClick={() => jumpToSection('.s-intro')} aria-label="Skip the 3D and go to the website">
+          Skip the 3D
+          <svg viewBox="0 0 24 24" aria-hidden><path d="M5 5.5l6.5 6.5L5 18.5M12 5.5l6.5 6.5-6.5 6.5" /></svg>
+        </button>
+        <button className="hud-talk" onClick={() => setState({ chat: true })}>Let’s talk <span aria-hidden>↳</span></button>
       </header>
 
       <div className="cards">
@@ -77,23 +76,17 @@ export default function Overlay() {
             <p className="mono kicker"><span>{s.kicker}</span></p>
             <Squeeze as={i === 0 ? 'h1' : 'h2'} html={s.title!} />
             {s.text && <Squeeze as="p" className="text" html={s.text} unit="word" />}
-            {i === 0 && !entered && (
-              <div className={`cta ${ready ? 'in' : ''}`}>
-                <button className="btn btn-gold" onClick={() => enter(true)}>Entrer avec le son</button>
-                <button className="btn btn-ghost" onClick={() => enter(false)}>Entrer sans le son</button>
-              </div>
-            )}
             {s.id === 'plan' && (
               <div className="cta">
-                <button className="btn btn-gold" onClick={toggleFree}>Explorer librement</button>
-                <button className="btn btn-ghost" onClick={restart}>Revoir le parcours</button>
+                <button className="btn btn-gold" onClick={toggleFree}>Explore freely</button>
+                <button className="btn btn-ghost" onClick={restart}>Replay the tour</button>
               </div>
             )}
           </article>
         ))}
       </div>
 
-      <div className={`hint ${entered ? 'in' : ''}`} ref={hint}><span className="mono">DÉFILER</span><i /></div>
+      <div className={`hint ${entered ? 'in' : ''}`} ref={hint}><span className="mono">SCROLL</span><i /></div>
 
       <footer className={`hud-bottom ${entered ? 'in' : ''}`}>
         <span className="mono" ref={counter}>01 / {String(CHAPTERS.length).padStart(2, '0')}</span>
@@ -101,7 +94,7 @@ export default function Overlay() {
         <span className="mono">64 × 56 M · HALL</span>
       </footer>
 
-      {free && <p className="free-help mono">GLISSER POUR TOURNER · MOLETTE POUR ZOOMER · CLIC DROIT POUR DÉPLACER</p>}
+      {free && <p className="free-help mono">DRAG TO TURN · SCROLL TO ZOOM · RIGHT-CLICK TO MOVE</p>}
     </>
   );
 }

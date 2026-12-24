@@ -8,34 +8,27 @@ import { LAPTOP, SCREEN } from '@/lib/laptop';
 import { applyDive } from '@/lib/dive';
 import { story, REVEAL_MAX } from '@/lib/story';
 import { state } from '@/lib/store';
+import { INTRO } from '@/lib/site-content';
 
-/** what the screen shows from afar, before the real page (DOM) is laid over it: the same picture and words as the hero */
+/** what the screen shows from afar, before the real page (DOM) is laid over it: the site's opening, with the still of the stand */
 function screenTexture() {
   const c = document.createElement('canvas'); c.width = 1288; c.height = 800;
   const g = c.getContext('2d')!;
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const css = getComputedStyle(document.documentElement);
   const serif = css.getPropertyValue('--f-serif') || 'Georgia, serif';
-  const draw = (img?: HTMLImageElement) => {
-    g.fillStyle = '#0b0a0b'; g.fillRect(0, 0, 1288, 800);
-    if (img) {   // object-fit: cover, as in the page
-      const k = Math.max(1288 / img.width, 800 / img.height), w = img.width * k, h = img.height * k;
-      g.drawImage(img, (1288 - w) / 2 + 1288 * 0.14, (800 - h) / 2, w, h);   // slid right as in the page (--hx)
-      const fade = g.createLinearGradient(1288 * 0.14, 0, 1288 * 0.48, 0);
-      fade.addColorStop(0, '#0b0a0b'); fade.addColorStop(1, 'rgba(11,10,11,0)');
-      g.fillStyle = fade; g.fillRect(0, 0, 1288 * 0.48, 800);
-    }
-    const sh = g.createLinearGradient(0, 0, 1288, 0);
-    sh.addColorStop(0, 'rgba(8,8,10,.86)'); sh.addColorStop(0.3, 'rgba(8,8,10,.62)'); sh.addColorStop(0.62, 'rgba(8,8,10,0)');
-    g.fillStyle = sh; g.fillRect(0, 0, 1288, 800);
-    g.textAlign = 'left';
-    g.fillStyle = 'rgba(245,238,229,.85)'; g.font = `400 40px ${serif}`; g.fillText('Exora', 56, 76);
-    g.fillStyle = '#f5eee5'; g.font = `400 92px ${serif}`; g.fillText('DES STANDS', 56, 560);
-    g.fillStyle = '#e3c48f'; g.font = `italic 400 92px ${serif}`; g.fillText('dont on se souvient.', 56, 650);
+  const img = new Image(), mark = new Image();
+  const draw = () => {   // the opening (components/site/Opening.tsx), lit
+    g.fillStyle = '#000'; g.fillRect(0, 0, 1288, 800); g.textAlign = 'left';
+    if (mark.complete && mark.naturalWidth) g.drawImage(mark, 50, 19, 40 * mark.naturalWidth / mark.naturalHeight, 40);
+    g.fillStyle = '#f5eee5'; g.font = `400 46px ${serif}`; g.fillText(INTRO.lines.join(' '), 50, 138);
+    const face = g.createLinearGradient(0, 160, 0, 296); face.addColorStop(0, '#fffaf0'); face.addColorStop(0.6, '#f1e6d3'); face.addColorStop(1, '#a3978a');
+    g.fillStyle = face; g.font = `400 142px ${serif}`; g.fillText(INTRO.word, 47, 268);
+    if (img.complete && img.naturalWidth) g.drawImage(img, 600, 118, 682, 476);
     t.needsUpdate = true;
   };
   draw();
-  const img = new Image(); img.onload = () => draw(img); img.src = '/site/hero.jpg?v=2';
+  img.onload = mark.onload = draw; img.src = '/site/intro/stand.webp?v=4'; mark.src = '/site/exora-mark.webp?v=1';
   return t;
 }
 

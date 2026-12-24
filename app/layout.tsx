@@ -28,16 +28,16 @@ const mono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'Exora — Pavillon d’exposition',
-  description: 'Une visite cinématique en 3D d’un pavillon d’exposition : lumière, architecture, lounges et réunions.',
+  title: 'Exora Events — Exhibition stands and pavilions',
+  description: 'Exora Events designs, builds and installs custom exhibition stands and pavilions. Walk through a trade show in 3D, then see how we work.',
 };
 export const viewport: Viewport = { themeColor: '#0b0a0b' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr" className={`locked ${serif.variable} ${sans.variable} ${mono.variable}`}>
+    <html lang="en" className={`locked ${serif.variable} ${sans.variable} ${mono.variable}`}>
       <head>
-        <link rel="preload" href="/models/exora.glb?v=21" as="fetch" crossOrigin="anonymous" />
+        <link rel="preload" href="/models/exora.glb?v=24" as="fetch" crossOrigin="anonymous" />
         <link rel="preload" href="/draco/draco_decoder.wasm" as="fetch" crossOrigin="anonymous" />
         <link rel="preload" href="/draco/draco_wasm_wrapper.js" as="script" />
         <link rel="preload" href="/lightmaps/low/entrance.webp?v=6" as="image" />

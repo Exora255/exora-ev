@@ -15,9 +15,10 @@ export function bindDive(clip: HTMLElement | null, layer: HTMLElement | null) { 
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
-/** the part of the window that the laptop screen shows: the largest rectangle of the screen's aspect, centred */
+/** the part of the page that the laptop screen shows: its full width from the top, in the screen's proportions. On wide
+ *  windows that is taller than the window, so the page simply continues below (see the layer's height in applyDive) */
 export function cropRect(W: number, H: number) {
-  if (W / H > SCREEN_ASPECT) { const cw = H * SCREEN_ASPECT; return { x: (W - cw) / 2, y: 0, w: cw, h: H }; }
+  if (W / H > SCREEN_ASPECT) return { x: 0, y: 0, w: W, h: W / SCREEN_ASPECT };
   const ch = W / SCREEN_ASPECT; return { x: 0, y: (H - ch) / 2, w: W, h: ch };
 }
 
@@ -67,7 +68,7 @@ export function applyDive(q: number[] | null, p: number) {
   const { show0, show1, open0 } = diveMarks();
   const show = ramp(p, show0, show1);
   if (p >= 0.9999) {                                   // fully in the 2D site: plain page (Site.tsx scrolls it)
-    if (clipEl.style.clipPath !== 'none') { clipEl.style.clipPath = 'none'; layerEl.style.transform = 'none'; }
+    if (clipEl.style.clipPath !== 'none') { clipEl.style.clipPath = 'none'; layerEl.style.transform = 'none'; layerEl.style.height = ''; }
     clipEl.style.opacity = '1'; clipEl.style.visibility = 'visible'; lastHidden = false;
     return;
   }
@@ -83,6 +84,7 @@ export function applyDive(q: number[] | null, p: number) {
   const view = [0, 0, W, 0, W, H, 0, H];
   const dst = q.map((v, i) => v + (src[i] - v) * e);
   const clip = q.map((v, i) => v + (view[i] - v) * e);
+  layerEl.style.height = `${Math.max(H, Math.ceil(r.y + r.h))}px`;
   layerEl.style.transform = homography(src, dst);
   clipEl.style.clipPath = `polygon(${clip[0]}px ${clip[1]}px, ${clip[2]}px ${clip[3]}px, ${clip[4]}px ${clip[5]}px, ${clip[6]}px ${clip[7]}px)`;
   clipEl.style.opacity = String(show);

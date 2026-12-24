@@ -11,6 +11,7 @@ export const state = {
   free: false,          // free exploration (OrbitControls)
   sound: false,
   low: true,            // unified lightweight rendering mode
+  chat: false,          // the assistant's panel is open (its own button, or any "Parlons-en")
   webglFailed: false,   // WebGL unavailable or lost context: fall back cleanly to 2D site
 };
 

@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import Model from './Model';
 import CameraRig from './CameraRig';
 import Laptop from './Laptop';
+import Boothy from './Boothy';
 import gsap from 'gsap';
 import { B } from '@/lib/shots';
 import { story, FREE } from '@/lib/story';
@@ -106,6 +107,7 @@ export default function Scene() {
       <Suspense fallback={null}>
         <Model />
       </Suspense>
+      <Boothy />
       <CameraRig />
       <Laptop />
       <Pause />

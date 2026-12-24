@@ -73,7 +73,7 @@ const RULES: Array<{ cat: ChatCategory; weight: number; re: RegExp }> = [
   {
     cat: 'stands_sur_mesure',
     weight: 4,
-    re: /\b(stands? sur mesure|modulables?|pavillons? pays|custom booth|custom stand|modular|island booth|double[- ]deck|pavillon)\b|جناح|منصة عرض/i,
+    re: /\b(stands? sur mesure|modulables?|pavillons? pays|custom booths?|custom stands?|modular|island booth|double[- ]deck|pavill?ions?|pavillons?)\b|جناح|منصة عرض/i,
   },
   {
     cat: 'atelier_fabrication',

@@ -12,9 +12,10 @@ import { useThree } from '@react-three/fiber';
 import { state } from '@/lib/store';
 import LM_OBJECTS from '@/lib/lightmap-objects.json';
 import { antiTile } from '@/lib/antitile';
+import { pavilion } from '@/lib/pavilion-parts';
 import { DOOR_TRAVEL, FOLIAGE, isGlass, dressExt, patchBaked, patchLit, patchGlass, entUniforms } from '@/lib/entrance';
 
-const URL = '/models/exora.glb?v=21';
+const URL = '/models/exora.glb?v=24';
 const lmUniforms = { uLmLight: { value: 1 } };    // follows the story's "lumière" beat
 const LM_V = 6;          // bump after re-baking or resizing the lightmaps
 const ENT_LM_SCALE = 2;   // the entrance atlas stores irradiance / 2
@@ -267,6 +268,11 @@ export default function Model() {
         root.add(deckMesh);
       }
     }
+    // the site's opening section shows the same stand on a turntable (lib/stand-viewer.ts)
+    pavilion.parts = oursMeshes.map((o) => {
+      const material = o.material as THREE.MeshStandardMaterial;
+      return { geometry: o.geometry, material, glow: material.emissiveIntensity, lit: !!material.lightMap };
+    });
     console.log('exora: draw groups', root.children.length);
     return { root, glows, oursMeshes, ceil, doors };
   }, [gltf]);
@@ -418,11 +424,11 @@ function reservedTexture() {
   }
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = 'rgba(236,228,214,0.6)'; g.font = '500 62px ui-monospace, monospace';
-  g.fillText('E M P L A C E M E N T', BW / 2, BH * 0.6 - 150);
+  g.fillText('S T A N D   S P A C E', BW / 2, BH * 0.6 - 150);
   g.fillStyle = 'rgba(214,180,96,0.92)'; g.font = '300 250px Georgia, serif';
-  g.fillText('Réservé', BW / 2, BH * 0.6);
+  g.fillText('Reserved', BW / 2, BH * 0.6);
   g.fillStyle = 'rgba(236,228,214,0.5)'; g.font = '500 46px ui-monospace, monospace';
-  g.fillText('A · 01   —   13,5 × 15,6 M', BW / 2, BH * 0.6 + 170);
+  g.fillText('A · 01   —   13.5 × 15.6 M', BW / 2, BH * 0.6 + 170);
   g.restore();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 2;
   return t;
